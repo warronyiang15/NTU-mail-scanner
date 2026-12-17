@@ -1,0 +1,58 @@
+import type { Verdict } from '../core/types';
+import { LEVEL_TEXT } from './render';
+
+/** State of the small score badge shown next to a mail in the message list. */
+export type BadgeState =
+  | { kind: 'pending' }
+  | { kind: 'done'; verdict: Verdict; partial: boolean }
+  | { kind: 'error'; reason: string };
+
+const STYLE = `
+  :host { all: initial; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .b { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 8px; text-align: center;
+       font: 600 11px/16px system-ui, "Noto Sans TC", sans-serif; color: #fff; }
+  .safe { background: #2e7d32; } .caution { background: #b26a00; } .danger { background: #c62828; }
+  .pending, .error { background: #8c959f; }
+`;
+
+/** Create an empty badge. Its content lives in a Shadow DOM so the page CSS cannot change it. */
+export function createBadge(): HTMLElement {
+  const host = document.createElement('span');
+  const root = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = STYLE;
+  const b = document.createElement('span');
+  b.className = 'b pending';
+  root.append(style, b);
+  return host;
+}
+
+/** Update a badge. Text goes in via textContent / title only (never innerHTML). */
+export function setBadge(host: HTMLElement, state: BadgeState): void {
+  const b = host.shadowRoot?.querySelector<HTMLElement>('.b');
+  if (!b) return;
+  host.dataset.state = state.kind;
+
+  if (state.kind === 'pending') {
+    b.className = 'b pending';
+    b.textContent = '…';
+    host.title = 'NTU Mail Scanner：掃描中';
+    return;
+  }
+  if (state.kind === 'error') {
+    b.className = 'b error';
+    b.textContent = '?';
+    host.title = `NTU Mail Scanner：${state.reason}`;
+    return;
+  }
+
+  const v = state.verdict;
+  b.className = `b ${v.level}`;
+  b.textContent = String(v.score);
+  host.title = [
+    `NTU Mail Scanner：${v.score}/10 ${LEVEL_TEXT[v.level]}`,
+    ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
+    ...v.signals.slice(0, 3).map((s) => `• ${s.title}`),
+    ...(state.partial ? ['（只讀了信件開頭，點開信件可看完整結果）'] : []),
+  ].join('\n');
+}

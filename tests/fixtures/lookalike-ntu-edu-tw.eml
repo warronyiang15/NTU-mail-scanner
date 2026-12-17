@@ -1,0 +1,20 @@
+Authentication-Results: mailgw2.ntu.edu.tw; spf=None smtp.pra=service@ntu-edu.tw;
+ spf=Pass smtp.mailfrom=service@ntu-edu.tw;
+ spf=None smtp.helo=postmaster@mail.ntu-edu.tw;
+ dkim=pass (signature verified) header.i=@ntu-edu.tw;
+ dmarc=pass (p=none dis=none) d=ntu-edu.tw
+Received: from mail.ntu-edu.tw (mail.ntu-edu.tw [192.0.2.10])
+ by mailgw2.ntu.edu.tw with ESMTPS; Thu, 17 Dec 2026 08:30:00 +0800
+Return-Path: <service@ntu-edu.tw>
+From: =?UTF-8?B?5ZyL56uL6Ie654Gj5aSn5a24?= <service@ntu-edu.tw>
+Reply-To: ntu-helpdesk@mail-support.example.com
+To: student@ntu.edu.tw
+Subject: =?UTF-8?B?5biz6Jmf5Y2z5bCH5Yiw5pyf6YCa55+l?=
+Date: Thu, 17 Dec 2026 08:30:00 +0800
+Message-ID: <lookalike-001@ntu-edu.tw>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+您的臺大帳號即將到期，請立即點擊以下連結並輸入密碼完成驗證：
+https://login.ntu-edu.tw/verify?u=student

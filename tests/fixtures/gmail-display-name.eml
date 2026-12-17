@@ -1,0 +1,29 @@
+Authentication-Results: mailgw2.ntu.edu.tw; spf=None smtp.pra=ntu.cc.notice@gmail.com;
+ spf=Pass smtp.mailfrom=ntu.cc.notice@gmail.com;
+ spf=None smtp.helo=postmaster@mail-sor-f41.google.com;
+ dkim=pass (signature verified) header.i=@gmail.com;
+ dmarc=pass (p=none dis=quarantine) d=gmail.com
+Received: from mail-sor-f41.google.com (mail-sor-f41.google.com [209.85.220.41])
+ by mailgw2.ntu.edu.tw with ESMTPS; Thu, 17 Dec 2026 11:00:00 +0800
+Return-Path: <ntu.cc.notice@gmail.com>
+From: =?UTF-8?B?6Ie65aSn6KiI566X5qmf5Lit5b+DIE5UVSBDQw==?= <ntu.cc.notice@gmail.com>
+To: student@ntu.edu.tw
+Subject: =?UTF-8?B?5biz6Jmf6amX6K2J6YCa55+l?=
+Date: Thu, 17 Dec 2026 11:00:00 +0800
+Message-ID: <gmail-001@mail.gmail.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>同學您好，請開啟附件完成帳號驗證。</p>
+<p>或前往 <a href="https://ntu-verify.example.org/">https://my.ntu.edu.tw</a></p>
+--BOUNDARY
+Content-Type: text/html; name="=?UTF-8?B?5biz6Jmf6amX6K2JLmh0bWw=?="
+Content-Disposition: attachment; filename="=?UTF-8?B?5biz6Jmf6amX6K2JLmh0bWw=?="
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+ZmFrZSBsb2dpbjwvYm9keT48L2h0bWw+
+--BOUNDARY--

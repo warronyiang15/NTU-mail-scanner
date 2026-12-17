@@ -1,0 +1,43 @@
+Return-Path: <service@trapa.tw>
+Delivered-To: student@msa.ntu.edu.tw
+Received: from msa.ntu.edu.tw
+    by msa.ntu.edu.tw with LMTP
+    id 6MDjCTTUDmspGwEAfQA2eQ
+    (envelope-from <service@trapa.tw>)
+    for <student@msa.ntu.edu.tw>; Tue, 01 Dec 2026 22:05:40 +0800
+Received: from mailgw2.ntu.edu.tw (mailgw2.ntu.edu.tw [140.112.254.34])
+    by msa.ntu.edu.tw (Postfix) with ESMTP id 1D96B42C6C
+    for <student@msa.ntu.edu.tw>; Tue, 1 Dec 2026 22:05:40 +0800 (CST)
+X-CSE-ConnectionGUID: 53D/8SOlTXuDj9x1xafbOA==
+X-CSE-MsgGUID: w87DYPqjQLam/ybySI08EA==
+Received-SPF: Pass (mailgw2.ntu.edu.tw: domain of
+    service@trapa.tw designates 209.85.215.177 as permitted
+    sender) identity=mailfrom; client-ip=209.85.215.177;
+    receiver=mailgw2.ntu.edu.tw;
+    envelope-from="service@trapa.tw";
+    x-sender="service@trapa.tw"; x-conformance=sidf_compatible
+Authentication-Results: mailgw2.ntu.edu.tw; spf=None smtp.pra=service@trapa.tw; spf=Pass smtp.mailfrom=service@trapa.tw; spf=None smtp.helo=postmaster@mail-pg1-f177.google.com; dkim=pass (signature verified) header.i=@trapa.tw; dmarc=pass (p=none dis=none) d=trapa.tw
+X-ThreatScanner-Verdict: Negative
+X-IronPort-Anti-Spam-Filtered: true
+X-Amp-Result: SKIPPED(no attachment in message)
+X-Amp-File-Uploaded: False
+Received: from mail-pg1-f177.google.com ([209.85.215.177])
+    by mailgw2.ntu.edu.tw with ESMTP/TLS/TLS_AES_256_GCM_SHA384; 01 Dec 2026 22:05:39 +0800
+Received: by mail-pg1-f177.google.com with SMTP id 41be03b00d2f7-cd61cef87f1so5828843a12.0
+    for <student@ntu.edu.tw>; Tue, 01 Dec 2026 06:05:39 -0800 (PST)
+Received: from [127.0.0.1] (ec2-54-249-201-151.ap-northeast-1.compute.amazonaws.com. [54.249.201.151])
+    by smtp.gmail.com with ESMTPSA id 98e67ed59e1d1-3b41ad0b52dsm62243049a91.5.2026.12.01.06.05.34
+    for <student@ntu.edu.tw>
+    (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+    Tue, 01 Dec 2026 06:05:34 -0800 (PST)
+From: TRAPA <service@trapa.tw>
+To: student@ntu.edu.tw
+Subject: You're invited to TRAPA CYBER ZONE - Accept your challenge!
+Date: Tue, 01 Dec 2026 14:05:34 +0000
+Message-ID: <trapa-0001@trapa.tw>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+TRAPA CYBER ZONE - Blue Team Training
+
+(Real external header path from 2026-12-17; the recipient address and body are replaced.)

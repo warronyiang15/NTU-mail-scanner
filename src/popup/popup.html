@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>NTU Mail Scanner</title>
+    <style>
+      :root {
+        --fg: #1f2328; --muted: #57606a; --line: #d8dee4; --bg: #f6f8fa; --accent: #0b5cad;
+        --safe: #2e7d32; --caution: #b26a00; --danger: #c62828; --gray: #8c959f;
+      }
+      * { box-sizing: border-box; }
+      body { width: 360px; margin: 0; padding: 12px; font: 13px/1.5 system-ui, "Noto Sans TC", sans-serif;
+             color: var(--fg); background: var(--bg); }
+      header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+      h1 { font-size: 15px; margin: 0; flex: 1; }
+      h2 { font-size: 13px; margin: 0 0 8px; }
+      .card h2:not(:first-child) { margin-top: 10px; }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gray); }
+      .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+      .muted { color: var(--muted); }
+      .small { font-size: 12px; }
+
+      /* Status */
+      .folder { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+      .folder b { font-size: 14px; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+      .stat { border-radius: 6px; padding: 6px 4px; text-align: center; background: var(--bg); }
+      .stat .n { display: block; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .stat.danger .n { color: var(--danger); } .stat.caution .n { color: var(--caution); } .stat.safe .n { color: var(--safe); }
+      .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 4px 0 6px; }
+      .bar > span { display: block; height: 100%; background: var(--accent); }
+      .top { list-style: none; margin: 6px 0 0; padding: 0; }
+      .top li { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--bg); }
+      .chip { flex: none; min-width: 20px; padding: 0 5px; border-radius: 8px; text-align: center; color: #fff;
+              font-size: 11px; font-weight: 600; line-height: 16px; }
+      .chip.danger { background: var(--danger); } .chip.caution { background: var(--caution); } .chip.safe { background: var(--safe); }
+      .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+      /* Settings */
+      .toggle { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+      .toggle + .toggle { border-top: 1px solid var(--bg); }
+      .toggle input { appearance: none; flex: none; width: 32px; height: 18px; margin: 2px 0 0; border-radius: 9px;
+                      background: var(--gray); position: relative; cursor: pointer; }
+      .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+                             border-radius: 50%; background: #fff; }
+      /* Animate only after the saved settings are shown, so the switches do not slide on open */
+      body.ready .toggle input { transition: background .15s; }
+      body.ready .toggle input::after { transition: left .15s; }
+      .toggle input:checked { background: var(--accent); }
+      .toggle input:checked::after { left: 16px; }
+      .toggle small { display: block; color: var(--muted); font-size: 12px; }
+
+      /* Manual check */
+      details summary { cursor: pointer; font-weight: 600; }
+      details[open] summary { margin-bottom: 8px; }
+      textarea { width: 100%; height: 100px; font: 11px monospace; }
+      .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+      .error { color: var(--danger); }
+      footer { text-align: center; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span id="dot" class="dot" title=""></span>
+      <h1>NTU Mail Scanner</h1>
+    </header>
+
+    <section id="status" class="card"><span class="muted">讀取中…</span></section>
+
+    <section class="card">
+      <h2>設定</h2>
+      <label class="toggle">
+        <input type="checkbox" id="opt-list" />
+        <span>
+          <b>自動掃描收件匣列表</b>
+          <small>不用點開信件，就在每封信的主旨前顯示分數。每封信只讀前 256 KB。</small>
+        </span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="opt-open" />
+        <span>
+          <b>點開信件時顯示完整結果</b>
+          <small>在信件標頭下方顯示分數與所有理由。</small>
+        </span>
+      </label>
+    </section>
+
+    <details class="card">
+      <summary>手動檢查 .eml 檔</summary>
+      <div class="row"><input id="file" type="file" accept=".eml,message/rfc822" /></div>
+      <textarea id="raw" placeholder="或貼上原始信件（含標頭）"></textarea>
+      <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
+      <div id="result"></div>
+    </details>
+
+    <footer class="muted small">所有分析都在本機進行，信件不會傳到外部。</footer>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>

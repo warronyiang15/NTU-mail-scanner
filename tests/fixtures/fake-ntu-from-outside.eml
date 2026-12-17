@@ -1,0 +1,19 @@
+Authentication-Results: mailgw2.ntu.edu.tw; spf=None smtp.pra=noreply@cc.ntu.edu.tw;
+ spf=Pass smtp.mailfrom=bounce@mailer.example.net;
+ spf=None smtp.helo=postmaster@mailer.example.net;
+ dkim=none (message not signed) header.i=none;
+ dmarc=fail (p=none dis=none) d=cc.ntu.edu.tw
+Received: from unknown (unknown [203.0.113.50])
+ by mailgw2.ntu.edu.tw with ESMTP; Tue, 15 Dec 2026 02:13:00 +0800
+Return-Path: <bounce@mailer.example.net>
+From: =?UTF-8?B?6Ie65aSn6KiI566X5qmf5Lit5b+D?= <noreply@cc.ntu.edu.tw>
+To: student@ntu.edu.tw
+Subject: =?UTF-8?B?5L+h566x5a656YeP5bey5ru/77yM6KuL56uL5Y2z6amX6K2J5biz6Jmf?=
+Date: Tue, 15 Dec 2026 02:13:00 +0800
+Message-ID: <fake-001@mailer.example.net>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>您的信箱容量已滿，請於 24 小時內驗證帳號，否則將停用信箱。</p>
+<p><a href="https://ntu-mail-verify.example.com/login">https://www.cc.ntu.edu.tw/verify</a></p>

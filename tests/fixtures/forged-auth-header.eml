@@ -1,0 +1,21 @@
+Authentication-Results: mailgw2.ntu.edu.tw; spf=None smtp.pra=registrar@ntu.edu.tw;
+ spf=Fail smtp.mailfrom=x@attacker.example;
+ spf=None smtp.helo=postmaster@attacker.example;
+ dkim=none (message not signed) header.i=none;
+ dmarc=fail (p=none dis=none) d=ntu.edu.tw
+Received: from attacker.example (attacker.example [198.51.100.7])
+ by mailgw2.ntu.edu.tw with ESMTP; Wed, 16 Dec 2026 10:00:00 +0800
+Authentication-Results: mailgw2.ntu.edu.tw; spf=Pass smtp.mailfrom=registrar@ntu.edu.tw;
+ dkim=pass (signature verified) header.i=@ntu.edu.tw;
+ dmarc=pass (p=none dis=none) d=ntu.edu.tw
+Return-Path: <x@attacker.example>
+From: NTU Registrar <registrar@ntu.edu.tw>
+To: student@ntu.edu.tw
+Subject: Scholarship update
+Date: Wed, 16 Dec 2026 10:00:00 +0800
+Message-ID: <forged-001@attacker.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+The second Authentication-Results header above was written by the attacker.
+Only the topmost one, added by NTU's own server, should be trusted.

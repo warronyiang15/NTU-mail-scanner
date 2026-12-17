@@ -1,0 +1,9 @@
+{
+  "$comment": "NTU-related domains and names, shared by all checks. When adding entries, cite the source in your PR.",
+  "domains": ["ntu.edu.tw"],
+  "brandNames": [
+    "臺大", "台大", "國立臺灣大學", "國立台灣大學", "臺灣大學", "台灣大學",
+    "計算機及資訊網路中心", "計資中心", "計中",
+    "NTU", "National Taiwan University", "NTU COOL", "myNTU"
+  ]
+}

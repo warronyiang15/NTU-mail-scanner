@@ -1,0 +1,30 @@
+Return-Path: <x@attacker.example>
+Delivered-To: student@msa.ntu.edu.tw
+Received: from msa.ntu.edu.tw
+    by msa.ntu.edu.tw with LMTP
+    id AAAAAAAAAAAAAAAAAAAAAA
+    (envelope-from <x@attacker.example>)
+    for <student@msa.ntu.edu.tw>; Thu, 17 Dec 2026 12:00:01 +0800
+Received: from mailgw1.ntu.edu.tw (mailgw1.ntu.edu.tw [140.112.254.33])
+    by msa.ntu.edu.tw (Postfix) with ESMTP id 0000000000
+    for <student@msa.ntu.edu.tw>; Thu, 17 Dec 2026 12:00:01 +0800 (CST)
+Received: from mx1.cool.ntu.edu.tw ([198.51.100.7])
+    by mailgw1.ntu.edu.tw with ESMTP; 17 Dec 2026 12:00:00 +0800
+Authentication-Results: mx1.cool.ntu.edu.tw;
+    auth=pass smtp.mailfrom=ntu-cool@cool.ntu.edu.tw
+Received: from mx1.cool.ntu.edu.tw ([140.112.168.82])
+    by mailgw1.ntu.edu.tw with ESMTP; 17 Dec 2026 11:59:59 +0800
+From: NTU COOL <ntu-cool@cool.ntu.edu.tw>
+To: student@ntu.edu.tw
+Subject: =?UTF-8?B?5L2c5qWt57mz5Lqk5aSx5pWX?=
+Date: Thu, 17 Dec 2026 12:00:00 +0800
+Message-ID: <forged-internal-0001@attacker.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+The attacker connects from 198.51.100.7 but says HELO mx1.cool.ntu.edu.tw, and writes a fake
+NTU COOL Authentication-Results and a fake internal Received line below it.
+The gateway adds no Authentication-Results here (as for real internal mail), so the fake one
+would be the topmost. It must still be ignored, because it sits below the line where the mail
+entered NTU from an outside IP.

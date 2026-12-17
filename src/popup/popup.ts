@@ -1,0 +1,180 @@
+import { analyzeEml } from '../core/engine';
+import type { Level } from '../core/types';
+import type { ListStatus } from '../platforms/list-status';
+import { STATUS_REQUEST, type StatusRequest, type StatusResponse } from '../platforms/messages';
+import { loadSettings, saveSettings, type Settings } from '../platforms/settings';
+import { createPanelRoot, renderVerdict } from '../ui/render';
+
+const WEBMAIL_URL = 'https://wmail1.cc.ntu.edu.tw/rc/';
+const LEVEL_LABEL: Record<Level, string> = { danger: '危險', caution: '注意', safe: '安全' };
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+/** Build an element; text always goes in via textContent (never innerHTML). */
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls?: string,
+  ...children: Array<Node | string>
+): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...children);
+  return e;
+}
+
+// ───────────────────────── Status ─────────────────────────
+
+/** Ask the active tab's top frame for its status; null if it is not an NTU WebMail tab. */
+async function queryStatus(): Promise<StatusResponse | null> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) return null;
+  try {
+    const req: StatusRequest = { type: STATUS_REQUEST };
+    const res = (await chrome.tabs.sendMessage(tab.id, req, { frameId: 0 })) as StatusResponse | undefined;
+    return res?.platform ? res : null;
+  } catch {
+    return null; // no content script in this tab, i.e. not NTU WebMail
+  }
+}
+
+function setDot(level: Level | null, title: string): void {
+  const dot = $('#dot');
+  dot.style.background = level ? `var(--${level})` : 'var(--gray)';
+  dot.title = title;
+}
+
+function renderNotWebmail(box: HTMLElement): void {
+  const open = el('button', 'primary', '開啟 NTU WebMail');
+  open.addEventListener('click', () => void chrome.tabs.create({ url: WEBMAIL_URL }));
+  box.replaceChildren(
+    el('p', '', '這個分頁不是 NTU WebMail。'),
+    el('p', 'muted small', '在 WebMail 分頁中點這個圖示，就能看到收件匣的掃描狀態。'),
+    open,
+  );
+  setDot(null, '不是 NTU WebMail');
+}
+
+function renderList(box: HTMLElement, s: ListStatus): void {
+  const header = el('div', 'folder', el('b', '', s.mailboxLabel || '信件列表'), el('span', 'muted', `這一頁 ${s.total} 封`));
+
+  if (!s.enabled) {
+    box.replaceChildren(header, el('p', 'muted', '列表掃描已關閉。打開下方「自動掃描收件匣列表」即可在列表上看到分數。'));
+    setDot(null, '列表掃描已關閉');
+    return;
+  }
+
+  const grid = el(
+    'div',
+    'grid',
+    ...(['danger', 'caution', 'safe'] as const).map((lv) =>
+      el('div', `stat ${lv}`, el('span', 'n', String(s.levels[lv])), LEVEL_LABEL[lv]),
+    ),
+  );
+
+  const parts: Node[] = [header, grid];
+
+  const done = s.scanned + s.errors;
+  if (s.pending > 0) {
+    const bar = el('div', 'bar', el('span'));
+    (bar.firstChild as HTMLElement).style.width = `${s.total ? Math.round((done / s.total) * 100) : 0}%`;
+    parts.push(el('div', 'muted small', `掃描中… ${done} / ${s.total}`), bar);
+  }
+
+  const notes = [
+    s.errors > 0 ? `無法掃描 ${s.errors} 封` : '',
+    s.unverified > 0 ? `未驗證寄件者 ${s.unverified} 封` : '',
+  ].filter(Boolean);
+  if (notes.length > 0) parts.push(el('div', 'muted small', notes.join(' · ')));
+
+  if (s.top.length > 0) {
+    parts.push(
+      el('h2', '', '最需要注意的信'),
+      el(
+        'ul',
+        'top',
+        ...s.top.map((t) => {
+          const subject = el('span', 'subject', t.subject || '（無主旨）');
+          subject.title = t.subject;
+          return el('li', '', el('span', `chip ${t.level}`, String(t.score)), subject);
+        }),
+      ),
+    );
+  } else if (s.pending === 0 && s.scanned > 0) {
+    parts.push(el('div', 'small', '這一頁沒有需要注意的信。'));
+  }
+
+  box.replaceChildren(...parts);
+  const worst: Level | null = s.levels.danger ? 'danger' : s.levels.caution ? 'caution' : s.scanned ? 'safe' : null;
+  setDot(worst, worst ? `這一頁最高等級：${LEVEL_LABEL[worst]}` : '尚未掃描');
+}
+
+async function refreshStatus(): Promise<void> {
+  const box = $('#status');
+  const res = await queryStatus();
+  if (!res) return renderNotWebmail(box);
+  if (!res.list) {
+    box.replaceChildren(el('p', 'muted', '目前頁面沒有信件列表（例如設定頁或完整檢視一封信）。'));
+    setDot(null, '沒有信件列表');
+    return;
+  }
+  renderList(box, res.list);
+}
+
+// ───────────────────────── Settings ─────────────────────────
+
+const toggles: Record<keyof Settings, HTMLInputElement> = {
+  listScan: $('#opt-list'),
+  openScan: $('#opt-open'),
+};
+
+async function initSettings(): Promise<void> {
+  const settings = await loadSettings();
+  for (const [key, input] of Object.entries(toggles) as Array<[keyof Settings, HTMLInputElement]>) {
+    input.checked = settings[key];
+    input.addEventListener('change', async () => {
+      await saveSettings({ [key]: input.checked });
+      setTimeout(() => void refreshStatus(), 300); // give the tab a moment to apply it
+    });
+  }
+  requestAnimationFrame(() => document.body.classList.add('ready'));
+}
+
+// ───────────────────────── Manual .eml check ─────────────────────────
+
+const fileInput = $<HTMLInputElement>('#file');
+const rawInput = $<HTMLTextAreaElement>('#raw');
+const errorEl = $('#error');
+const resultRoot = createPanelRoot($('#result'));
+
+async function scan(raw: string | ArrayBuffer): Promise<void> {
+  errorEl.textContent = '';
+  try {
+    renderVerdict(resultRoot, await analyzeEml(raw));
+  } catch (err) {
+    errorEl.textContent = `無法解析這封信：${(err as Error).message}`;
+  }
+}
+
+// File upload: analyze the raw bytes directly (keeps non-UTF-8 charsets such as Big5) and show the content in the textarea
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  const bytes = await file.arrayBuffer();
+  rawInput.value = new TextDecoder().decode(bytes);
+  await scan(bytes);
+});
+
+$('#scan').addEventListener('click', async () => {
+  const raw = rawInput.value.trim();
+  if (!raw) {
+    errorEl.textContent = '請先上傳或貼上信件';
+    return;
+  }
+  await scan(raw);
+});
+
+// ───────────────────────── Start ─────────────────────────
+
+void initSettings();
+void refreshStatus();
+setInterval(() => void refreshStatus(), 1000); // the popup only lives while it is open

@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "NTU Mail Scanner",
+  "version": "0.1.0",
+  "description": "在本機檢查 NTU Mail 的釣魚信，不會把信件傳到外部。",
+  "action": {
+    "default_title": "NTU Mail Scanner",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://wmail1.cc.ntu.edu.tw/rc/*"
+      ],
+      "js": [
+        "content-ntu-webmail.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": []
+}
