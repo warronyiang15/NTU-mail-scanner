@@ -1,10 +1,13 @@
 import { bindPreviews } from './preview';
+import { bindReputation } from './reputation';
+import { startReports, verifyAttachments } from '../reputation/client';
+import { showReports } from '../ui/reputation';
 import { DEFAULT_CONFIG, samePolicy } from '../core/config';
 import { parseEml } from '../core/parse/mime';
 import type { Level } from '../core/types';
 import type { ListStatus } from '../platforms/list-status';
 import { STATUS_REQUEST, type StatusRequest, type StatusResponse } from '../platforms/messages';
-import { DEFAULT_SETTINGS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../platforms/settings';
+import { DEFAULT_SETTINGS, loadSettings, onSettingsChanged, saveSettings, type Settings, type LocalKey } from '../platforms/settings';
 import { createPanelRoot, renderAnalysis } from '../ui/render';
 
 const WEBMAIL_URL = 'https://wmail1.cc.ntu.edu.tw/rc/';
@@ -79,6 +82,8 @@ function renderList(box: HTMLElement, s: ListStatus): void {
   );
 
   const parts: Node[] = [header, grid];
+  const flagged = s.previews.filter(entry => entry.vt === 'flagged');
+  if (flagged.length) parts.push(el('div', 'error', 'VirusTotal 偵測到威脅 · ' + flagged.length + ' 封'));
 
   const done = s.scanned + s.errors;
   if (s.pending > 0) {
@@ -116,7 +121,7 @@ function renderList(box: HTMLElement, s: ListStatus): void {
   }
 
   box.replaceChildren(...parts);
-  const worst: Level | null = s.levels.danger ? 'danger' : s.levels.caution ? 'caution' : s.scanned && !s.partial && !s.errors ? 'safe' : null;
+  const worst: Level | null = flagged.length || s.levels.danger ? 'danger' : s.levels.caution ? 'caution' : s.scanned && !s.partial && !s.errors ? 'safe' : null;
   setDot(worst, worst ? `這一頁最高等級：${LEVEL_LABEL[worst]}` : '尚未掃描');
 }
 
@@ -141,7 +146,7 @@ async function refreshStatus(): Promise<void> {
 
 // ───────────────────────── Settings ─────────────────────────
 
-const toggles: Record<keyof Settings, HTMLInputElement> = {
+const toggles: Record<LocalKey, HTMLInputElement> = {
   listScan: $('#opt-list'),
   openScan: $('#opt-open'),
   linkScan: $('#opt-links'),
@@ -149,11 +154,13 @@ const toggles: Record<keyof Settings, HTMLInputElement> = {
 };
 
 let settings = DEFAULT_SETTINGS;
+const updateReputation = bindReputation(applySettings);
 
 function applySettings(next: Settings) {
   const changed = !samePolicy(settings, next);
   settings = next;
-  for (const key of Object.keys(toggles) as Array<keyof Settings>) toggles[key].checked = next[key];
+  updateReputation(next);
+  for (const key of Object.keys(toggles) as LocalKey[]) toggles[key].checked = next[key];
   if (changed || !next.listScan) updatePreviews(undefined, null);
   if (changed) refreshManual?.();
 }
@@ -166,7 +173,7 @@ async function initSettings(): Promise<void> {
   });
   const initial = await loadSettings();
   if (!changed) applySettings(initial);
-  for (const [key, input] of Object.entries(toggles) as Array<[keyof Settings, HTMLInputElement]>) {
+  for (const [key, input] of Object.entries(toggles) as Array<[LocalKey, HTMLInputElement]>) {
     input.addEventListener('change', async () => {
       await saveSettings({ [key]: input.checked });
       setTimeout(() => void refreshStatus(), 300); // give the tab a moment to apply it
@@ -183,8 +190,10 @@ const errorEl = $('#error');
 const resultRoot = createPanelRoot($('#result'));
 let refreshManual: (() => void) | undefined;
 let generation = 0;
+let stopReports: (() => void) | undefined;
 
 function clearManual() {
+  stopReports?.();
   generation++;
   refreshManual = undefined;
   resultRoot.querySelector('.panel')?.remove();
@@ -200,9 +209,16 @@ async function scan(raw: string | File): Promise<void> {
     const bytes = typeof raw === 'string' ? raw : await raw.arrayBuffer();
     if (current !== generation) return;
     if (typeof bytes !== 'string') rawInput.value = new TextDecoder().decode(bytes);
-    const [mail, { scanMail }] = await Promise.all([parseEml(bytes, DEFAULT_CONFIG), import('../core/engine')]);
+    const [mail, { scanMail }] = await Promise.all([parseEml(bytes, DEFAULT_CONFIG, { verifyFiles: verifyAttachments(settings) }), import('../core/engine')]);
     if (current !== generation) return;
-    refreshManual = () => renderAnalysis(resultRoot, scanMail(mail, settings));
+    const id = crypto.randomUUID();
+    refreshManual = () => {
+      stopReports?.();
+      renderAnalysis(resultRoot, scanMail(mail, settings));
+      const panel = resultRoot.querySelector<HTMLElement>('.panel')!;
+      stopReports = startReports(mail, settings, 'manual', id, () => current === generation && panel.isConnected,
+        items => showReports(panel, items));
+    };
     refreshManual();
   } catch (err) {
     if (current !== generation) return;

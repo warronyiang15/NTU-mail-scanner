@@ -17,6 +17,13 @@ const scores = (signals: ReturnType<typeof check>) =>
   Object.fromEntries(signals.map(({ id, points }) => [id, points]));
 
 describe('HTTP(S) link findings', () => {
+  it('detects download attributes in the raw source without exposing a filename', () => {
+    const links = extractLinks('<a href="https://news.example/">Info</a><a href="https://news.example/" download="secret.msi">Info</a>', '');
+    const signals = check(links);
+    expect(scores(signals)).toEqual({ 'link.risky-download': 0 });
+    expect(JSON.stringify(signals)).not.toContain('secret');
+  });
+
   it('distinguishes .com.tw organizations and compares normalized hostnames', () => {
     const signals = check([link('//WWW.BANK-TWO.COM.TW./?private=value', ' LOGIN.BANK-ONE.COM.TW. ')]);
     expect(scores(signals)).toEqual({ 'link.display-mismatch': 3, 'link.sender-mismatch': 1 });
@@ -90,6 +97,28 @@ describe('HTTP(S) link findings', () => {
     for (const { evidence } of signals) expect(evidence!.length).toBeLessThanOrEqual(MAX_HTML_EVIDENCE_LENGTH);
     expect(signals[0]?.evidence).toMatch(/^顯示 ….*bank-one\.com\.tw，實際前往 ….*bank-two\.com\.tw$/);
     expect(JSON.stringify(signals)).not.toMatch(/PASSWORD|VALUE|FRAGMENT/);
+  });
+
+  it('reports direct download, credentials, ports and possible redirect as zero-point signals', () => {
+    const href = 'https://USERNAME:PASSWORD@www.bank-two.com.tw:8443/private%2EDOCM?' +
+      'next=https%3A%2F%2Fgo.bank-three.com.tw%2FPRIVATE%3Ftoken%3DSECRET';
+    const signals = check([link(href), link(href)]);
+    expect(scores(signals)).toEqual({
+      'link.risky-download': 0, 'link.embedded-credentials': 0,
+      'link.nonstandard-port': 0, 'link.possible-redirect': 0,
+    });
+    expect(signals).toHaveLength(4);
+    expect(signals.find(signal => signal.id === 'link.possible-redirect')?.evidence).toBe('go.bank-three.com.tw');
+    expect(JSON.stringify(signals)).not.toMatch(/USERNAME|PASSWORD|8443|private|PRIVATE|SECRET/);
+  });
+
+  it('keeps checking recognized parameters after a malformed target and inspects only one level', () => {
+    const nested = 'https://www.bank-two.com.tw/?url=https%3A%2F%2Fbank-three.com.tw';
+    const start = 'https://www.bank-two.com.tw/?url=https://[bad&redirect=';
+    expect(check([link(start + encodeURIComponent(nested))])).toEqual([]);
+    expect(scores(check([link(start + encodeURIComponent('https://bank-three.com.tw/'))]))).toEqual({
+      'link.possible-redirect': 0,
+    });
   });
 });
 

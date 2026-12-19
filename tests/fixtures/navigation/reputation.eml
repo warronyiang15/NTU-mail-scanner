@@ -1,0 +1,24 @@
+From: Student <student@example.test>
+To: Reader <reader@example.test>
+Subject: Reputation example
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="local-example"
+
+--local-example
+Content-Type: text/html; charset=utf-8
+
+<a href="https://example.com/news">Public news</a>
+<a href="https://example.com/reset?token=synthetic">Excluded</a>
+--local-example
+Content-Type: text/plain
+Content-Disposition: attachment; filename="sample.txt"
+Content-Transfer-Encoding: base64
+
+YWJj
+--local-example
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="document.PDF"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJSVFT0YK
+--local-example--

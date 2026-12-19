@@ -2,6 +2,7 @@ import type { PreviewContent } from '../core/preview';
 import type { ResourceInfo } from '../core/parse/html-privacy';
 import type { Signal } from '../core/types';
 import type { ListStatus } from './list-status';
+import type { Item } from '../reputation/types';
 
 /** Messages between the popup and the content scripts */
 
@@ -26,7 +27,7 @@ export interface PreviewRequest {
 }
 
 export type PreviewResponse =
-  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence'>[]; resources?: ResourceInfo[] }
+  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence'>[]; resources?: ResourceInfo[]; reports?: Item[] }
   | { ok: false; error: 'unavailable' | 'stale' | 'failed' };
 
 export function isPreviewRequest(msg: unknown): msg is PreviewRequest {

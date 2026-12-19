@@ -3,6 +3,7 @@ import PostalMime, { type Email, type RawEmail } from 'postal-mime';
 export type MimeAlternatives = { plain: string; html: string } | 'unavailable';
 
 const MAX_BYTES = 256 * 1024;
+const MAX_VERIFICATION_BYTES = 6 * 1024 * 1024;
 const MAX_DEPTH = 8;
 const MAX_PARTS = 100;
 const MAX_HEADERS = 16 * 1024;
@@ -28,24 +29,24 @@ type Part = {
   body: number;
 };
 
-async function sourcePrefix(raw: RawEmail): Promise<{ bytes: Uint8Array; clipped: boolean } | undefined> {
+async function sourcePrefix(raw: RawEmail, limit: number): Promise<{ bytes: Uint8Array; clipped: boolean } | undefined> {
   if (typeof raw === 'string') {
     const encoder = new TextEncoder();
-    if (raw.length <= MAX_BYTES / 3) return { bytes: encoder.encode(raw), clipped: false };
-    const bytes = new Uint8Array(MAX_BYTES);
-    const { read, written } = encoder.encodeInto(raw.slice(0, MAX_BYTES), bytes);
+    if (raw.length <= limit / 3) return { bytes: encoder.encode(raw), clipped: false };
+    const bytes = new Uint8Array(limit);
+    const { read, written } = encoder.encodeInto(raw.slice(0, limit), bytes);
     return { bytes: bytes.subarray(0, written), clipped: read !== raw.length };
   }
   if (ArrayBuffer.isView(raw)) {
-    const bytes = new Uint8Array(raw.buffer, raw.byteOffset, Math.min(raw.byteLength, MAX_BYTES));
-    return { bytes, clipped: raw.byteLength > MAX_BYTES };
+    const bytes = new Uint8Array(raw.buffer, raw.byteOffset, Math.min(raw.byteLength, limit));
+    return { bytes, clipped: raw.byteLength > limit };
   }
   if (raw instanceof ArrayBuffer) {
-    return { bytes: new Uint8Array(raw, 0, Math.min(raw.byteLength, MAX_BYTES)), clipped: raw.byteLength > MAX_BYTES };
+    return { bytes: new Uint8Array(raw, 0, Math.min(raw.byteLength, limit)), clipped: raw.byteLength > limit };
   }
   if (raw instanceof Blob) {
-    const bytes = new Uint8Array(await raw.slice(0, MAX_BYTES).arrayBuffer());
-    return { bytes, clipped: raw.size > MAX_BYTES };
+    const bytes = new Uint8Array(await raw.slice(0, limit).arrayBuffer());
+    return { bytes, clipped: raw.size > limit };
   }
 }
 
@@ -159,6 +160,10 @@ function supportedText(source: string, part: Part, end: number): boolean {
     }
   }
 
+  return supportedTransfer(source, part, end);
+}
+
+function supportedTransfer(source: string, part: Part, end: number) {
   // The newline introducing the next delimiter belongs to that delimiter.
   if (source[end - 1] === '\n') end -= source[end - 2] === '\r' ? 2 : 1;
   const body = source.slice(part.body, end);
@@ -189,22 +194,35 @@ export function declaredCharset(contentType: string) {
 interface MimeStructure {
   alternatives?: MimeAlternatives;
   charsets: (string | undefined)[];
+  verified: Set<number>;
 }
 
-export async function readMimeStructure(raw: RawEmail, email: Email, sourceCapped: boolean): Promise<MimeStructure> {
+export async function readMimeStructure(raw: RawEmail, email: Email, sourceCapped: boolean, verifyFiles = false): Promise<MimeStructure> {
   const types = email.headers.filter(header => header.key === 'content-type').map(header => header.value);
-  const result: MimeStructure = { charsets: [] };
+  const result: MimeStructure = { charsets: [], verified: new Set() };
+  const verify = verifyFiles && !sourceCapped && email.attachments.length > 0;
   if (!types.some(type => MULTIPART_HEADER.test(type))) {
     if (types.length === 1 && email.attachments.length === 1 && types[0]!.length <= MAX_HEADERS) {
       const type = parseStructured(types[0]!.trim());
-      if (type?.value === email.attachments[0]!.mimeType) result.charsets.push(type.params.get('charset'));
+      if (type?.value === email.attachments[0]!.mimeType) {
+        result.charsets.push(type.params.get('charset'));
+        if (verify && email.attachments[0]!.disposition === 'attachment') {
+          const input = await sourcePrefix(raw, MAX_VERIFICATION_BYTES);
+          if (input && !input.clipped) {
+            const source = new TextDecoder('windows-1252').decode(input.bytes);
+            const part = readPart(source, { start: 0, end: source.length });
+            if (part?.attachment && supportedTransfer(source, part, source.length)) result.verified.add(0);
+          }
+        }
+      }
     }
     return result;
   }
   if (types.some(type => ALTERNATIVE_HEADER.test(type))) result.alternatives = 'unavailable';
   const attachments: Part[] = [];
+  const verified = new Set<Part>();
   try {
-    const input = await sourcePrefix(raw);
+    const input = await sourcePrefix(raw, verify ? MAX_VERIFICATION_BYTES : MAX_BYTES);
     if (!input) return result;
     const { bytes, clipped } = input;
     // A single-byte view retains the byte offsets needed for PostalMime's isolated parse.
@@ -213,7 +231,10 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
     let groups = 0;
     let count = 0;
     function walk(part: Part, span: Span, path: string[], eligible: boolean): boolean {
-      if (part.attachment && !MULTIPART.test(part.type)) attachments.push(part);
+      if (part.attachment && !MULTIPART.test(part.type)) {
+        attachments.push(part);
+        if (verify && !clipped && supportedTransfer(source, part, span.end)) verified.add(part);
+      }
       if (!part.inline || !MULTIPART.test(part.type)) return true;
       const alternative = part.type === 'multipart/alternative';
       if (alternative) {
@@ -235,7 +256,7 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
           complete = false;
           continue;
         }
-        if (alternative && supportedText(source, info, child.end)) kinds.add(info.type);
+        if (alternative && bytes.length <= MAX_BYTES && supportedText(source, info, child.end)) kinds.add(info.type);
         if (!walk(info, child, [...path, boundary], eligible && part.type === 'multipart/mixed')) complete = false;
       }
       if (alternative && eligible && complete && parts.length === 2 && kinds.size === 2 && close !== undefined) {
@@ -251,12 +272,14 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
     // PostalMime drops MIME parameters. Only align explicit attachments when their types match in order.
     if (attachments.length && email.attachments.length <= MAX_PARTS) {
       let index = 0;
-      const charsets = email.attachments.map(file => {
+      const charsets = email.attachments.map((file, position) => {
         if (file.disposition !== 'attachment') return;
         const part = attachments[index++];
+        if (complete && part?.type === file.mimeType && verified.has(part)) result.verified.add(position);
         return part?.type === file.mimeType ? part.params.get('charset') : undefined;
       });
       if (index === attachments.length) result.charsets = charsets;
+      else result.verified.clear();
     }
     if (!complete || !candidate || groups !== 1 || clipped || sourceCapped) return result;
 

@@ -4,6 +4,8 @@ export interface NavigationNotice {
   host: string;
   reason: string;
   reference?: string;
+  displayedHost?: string;
+  redirectHost?: string;
 }
 
 const STYLE = `
@@ -49,10 +51,15 @@ export function showNavigationDialog(notice: NavigationNotice, respond: (approve
   const domain = document.createElement('bdi');
   domain.textContent = notice.host;
   target.append(scheme, domain);
-  if (notice.reference) {
-    const reference = document.createElement('bdi');
-    reference.textContent = notice.reference;
-    target.append(document.createElement('br'), '外觀相似的網域　', reference);
+  for (const [label, value] of [
+    ['外觀相似的網域', notice.reference],
+    ['連結顯示的網域', notice.displayedHost],
+    ['可能轉址的網域', notice.redirectHost],
+  ]) {
+    if (!value) continue;
+    const detail = document.createElement('bdi');
+    detail.textContent = value;
+    target.append(document.createElement('br'), label + '　', detail);
   }
   const reason = document.createElement('p');
   reason.id = 'reason';
@@ -78,7 +85,12 @@ export function showNavigationDialog(notice: NavigationNotice, respond: (approve
   dialog.append(brand, title, target, reason, actions);
   root.append(style, dialog);
   document.body.append(host);
-  dialog.showModal();
+  try {
+    dialog.showModal();
+  } catch (error) {
+    host.remove();
+    throw error;
+  }
   return () => {
     dialog.close();
     host.remove();

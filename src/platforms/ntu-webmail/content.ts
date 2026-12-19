@@ -6,9 +6,9 @@ import { ntuWebmailAdapter } from './adapter';
 import { createListScanner } from './list-scanner';
 import { createNavigationGuard } from './navigation';
 
-const openScanner = startScanner(ntuWebmailAdapter); // the opened mail (preview frame or full view)
-const listScanner = createListScanner(); // unread rows on the current page (top frame only)
 const navigation = createNavigationGuard();
+const openScanner = startScanner(ntuWebmailAdapter, navigation);
+const listScanner = createListScanner(); // unread rows on the current page (top frame only)
 
 function apply(settings: Settings): void {
   navigation.setEnabled(settings.openScan && settings.linkScan);
@@ -29,6 +29,11 @@ void loadSettings().then((settings) => {
 if (listScanner) {
   chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (msg && typeof msg === 'object' && 'type' in msg && msg.type === 'vt/preview' &&
+        'id' in msg && typeof msg.id === 'string' && msg.id.length === 36) {
+      sendResponse(listScanner.reports(msg.id));
+      return;
+    }
     if ((msg as { type?: unknown } | null)?.type === STATUS_REQUEST) {
       const res: StatusResponse = { platform: 'ntu-webmail', list: listScanner.status() };
       sendResponse(res);

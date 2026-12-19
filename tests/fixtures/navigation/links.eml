@@ -1,0 +1,10 @@
+From: Student <student@example.test>
+To: Reader <reader@example.test>
+Subject: Navigation warnings
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<p><a href="https://www.ntu.edu.tw/">NTU</a></p>
+<p><a href="https://download.example.test/notes.msi">File download</a></p>
+<p><a href="https://news.example.test/?next=https%3A%2F%2Foutside.test%2F">Possible redirect</a></p>
+<p><a href="https://news.example.test:8443/">Non-default port</a></p>

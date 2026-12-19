@@ -45,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   guard.setEnabled(false);
   DEFAULT_CONFIG.userBlockDomains.length = 0;
+  DEFAULT_CONFIG.userAllowDomains.length = 0;
   document.head.querySelector('base')?.remove();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -169,6 +170,153 @@ it('confirms an unmatched confusable label and includes HTTP risk when present',
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it.each([
+  { href: 'https://news.example/report%2ELNK?sentinel=hidden', reason: '下載' },
+  { href: 'https://news.example/share', download: 'private.MSI', reason: '下載' },
+  { href: 'https://private:sentinel@news.example/path', reason: '登入資訊' },
+  { href: 'https://news.example:8443/path', reason: '非預設連接埠' },
+  { href: 'https://bit.ly/sentinel', reason: '縮網址' },
+  { href: 'https://192.0.2.5/path', reason: 'IP 位址' },
+  { href: 'https://[2001:db8::1]/path', reason: 'IP 位址' },
+  { href: 'https://news.example/path', label: 'my.ntu.edu.tw', reason: '實際目的地不同' },
+  { href: 'https://ntu.edu.tw.news.example/path', reason: '臺大網域相似' },
+  {
+    href: 'https://news.example/?next=https%3A%2F%2Fnext.example%2Fprivate%3Fsentinel%3Dhidden',
+    redirectHost: 'next.example', reason: '可能轉址',
+  },
+])('confirms $reason on the affected URL', ({ href, label, download, redirectHost, reason }) => {
+  const link = add(href);
+  if (label) link.textContent = label;
+  if (download) link.setAttribute('download', download);
+  expect(click(link).defaultPrevented).toBe(true);
+  const notice = prompt.mock.calls[0]![0];
+  expect(notice.action).toBe('confirm');
+  expect(notice.reason).toContain(reason);
+  expect(notice.redirectHost).toBe(redirectHost);
+  expect(JSON.stringify(notice)).not.toMatch(/private|sentinel|hidden/);
+  expect(native).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+  answer()(true);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(new URL(href).href, false);
+});
+
+it.each([
+  'https://news.example:443/path',
+  'https://news.example/?next=https%3A%2F%2F%5Bbad',
+  'https://news.example/?next=https%253A%252F%252Fother.example',
+  'https://news.example/?next=https%3A%2F%2Fsub.news.example%2F',
+  'https://news.example/?next=https%3A%2F%2Fsub.news.example%2F%3Fnext%3Dhttps%253A%252F%252Fother.example',
+  'https://news.example/?unrelated=https%3A%2F%2Fother.example',
+  'https://news.example/?filename=setup.exe',
+  'https://news.example/report.pdf#setup.msi',
+])('passes an ordinary target with an irrelevant or malformed URL component %s', href => {
+  const link = add(href);
+  link.setAttribute('download', 'notes.pdf');
+  click(link);
+  expect(native).toHaveBeenCalledTimes(1);
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it('honors the allow list for weak hints and preserves stronger findings', () => {
+  DEFAULT_CONFIG.userAllowDomains.push('bit.ly');
+  click(add('https://bit.ly/ordinary'));
+  click(add('https://bit.ly/report.msi'));
+  expect(native).toHaveBeenCalledTimes(1);
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(prompt.mock.calls[0]![0].reason).toContain('下載');
+});
+
+it('keeps only same-message, exact-URL source evidence', () => {
+  const url = 'https://news.example/open?q=sentinel';
+  const source = { href: url, text: 'my.ntu.edu.tw', host: 'news.example' };
+  guard.setSource('INBOX/8', [source]);
+  click(add(url));
+  guard.setSource('INBOX/7', [source]);
+  click(add(url.replace('sentinel', 'other')));
+  click(add(` ${url}`));
+  click(add(url));
+  expect(native).toHaveBeenCalledTimes(3);
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(prompt.mock.calls[0]![0]).toMatchObject({ action: 'confirm', displayedHost: 'my.ntu.edu.tw' });
+  expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toContain('sentinel');
+  answer()(true);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(url, false);
+  history.replaceState({}, '', show.replace('_uid=7', '_uid=8'));
+  click(add(url));
+  history.replaceState({}, '', show);
+  click(add(url));
+  expect(native).toHaveBeenCalledTimes(5);
+});
+
+it('retains a stripped download warning for the original URL only', () => {
+  const href = 'https://news.example/download';
+  const source = { href, host: 'news.example', text: 'News', downloadName: 'private.msi' };
+  guard.setSource('INBOX/7', [source]);
+  click(add(href + '/other'));
+  expect(native).toHaveBeenCalledTimes(1);
+  click(add(href));
+  expect(prompt.mock.calls[0]![0].reason).toContain('下載');
+  expect(JSON.stringify(prompt.mock.calls)).not.toContain('private.msi');
+});
+
+it('uses the current label when source labels for a repeated URL disagree', () => {
+  const href = 'https://news.example/';
+  const source = { href, host: 'news.example', text: 'my.ntu.edu.tw' };
+  guard.setSource('INBOX/7', [source, { ...source, text: '閱讀更多' }]);
+  const link = add(href);
+  link.textContent = '閱讀更多';
+  click(link);
+  expect(native).toHaveBeenCalledTimes(1);
+  link.textContent = 'my.ntu.edu.tw';
+  click(link);
+  expect(prompt.mock.calls[0]![0].displayedHost).toBe('my.ntu.edu.tw');
+});
+
+it('confirms only matching flagged URLs and drops stale report approvals', () => {
+  const url = 'https://news.example/?token=sentinel';
+  const link = add(url);
+  guard.setFlagged('INBOX/8', [url]);
+  click(link);
+  guard.setFlagged('INBOX/7', [url]);
+  click(add(url.replace('sentinel', 'other')));
+  click(link);
+  expect(native).toHaveBeenCalledTimes(2);
+  expect(prompt.mock.calls[0]![0]).toMatchObject({ action: 'confirm', reason: expect.stringContaining('VirusTotal') });
+  expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toMatch(/token|sentinel/);
+  const first = answer();
+  guard.setFlagged('INBOX/7', []);
+  first(true);
+  expect(navigate).not.toHaveBeenCalled();
+
+  guard.setFlagged('INBOX/7', [url]);
+  click(link);
+  guard.setFlagged('INBOX/7', [url, 'https://other.example/']);
+  answer()(true);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(url, false);
+  DEFAULT_CONFIG.userBlockDomains.push('news.example');
+  click(link);
+  expect(prompt.mock.calls.at(-1)![0].action).toBe('block');
+  answer()(true);
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
+
+it('drops evidence when the body changes and dismisses warnings on policy updates', () => {
+  const url = 'https://news.example/';
+  guard.setFlagged('INBOX/7', [url]);
+  const replacement = body.cloneNode(false) as HTMLElement;
+  body.replaceWith(replacement);
+  body = replacement;
+  click(add(url));
+  expect(native).toHaveBeenCalledTimes(1);
+
+  click(add(http));
+  const approve = answer();
+  guard.clearEvidence();
+  approve(true);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 it('ignores controls outside the body, non-message pages and right clicks', () => {
   click(add(http, document.body));
   const link = add(http);
@@ -191,13 +339,14 @@ it('rejects a base URL that rewrites a fragment or changes a scheme-relative lin
   expect(native).not.toHaveBeenCalled();
 });
 
-it.each(['href', 'removed', 'reinserted', 'replaced', 'resolved', 'message', 'disable', 'pagehide', 'policy'])(
+it.each(['href', 'download', 'removed', 'reinserted', 'replaced', 'resolved', 'message', 'disable', 'pagehide', 'policy'])(
   'discards approval after a change to %s', change => {
     const link = add(http);
     click(link);
     const approve = answer();
     switch (change) {
       case 'href': link.setAttribute('href', ' ' + http); break;
+      case 'download': link.setAttribute('download', 'another.exe'); link.removeAttribute('download'); break;
       case 'removed': link.remove(); break;
       case 'reinserted': link.remove(); body.append(link); break;
       case 'replaced': link.replaceWith(link.cloneNode(true)); break;
@@ -275,6 +424,12 @@ describe('dialog', () => {
     expect([...review.querySelectorAll('bdi')].map(e => e.textContent)).toEqual(['tearn.test', 'team.test']);
     expect(review.textContent).not.toMatch(/外部應用程式|未加密|secret/);
     review.dispatchEvent(new Event('cancel', { cancelable: true }));
+    click(add('https://news.example/?redirect=https://next.example/private'));
+    const redirect = (roots.mock.results.at(-1)!.value as ShadowRoot).querySelector('dialog')!;
+    expect(redirect.textContent).toContain('可能轉址的網域');
+    expect([...redirect.querySelectorAll('bdi')].map(e => e.textContent)).toEqual(['news.example', 'next.example']);
+    expect(redirect.textContent).not.toContain('private');
+    redirect.dispatchEvent(new Event('cancel', { cancelable: true }));
     click(add('data:,example'));
     const blocked = (roots.mock.results.at(-1)!.value as ShadowRoot).querySelector('dialog')!;
     expect(blocked.querySelectorAll('button')).toHaveLength(1);

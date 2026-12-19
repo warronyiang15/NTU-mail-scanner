@@ -1,5 +1,8 @@
 import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../../core/config';
 import { scanMail } from '../../core/engine';
+import { startReports, verifyAttachments } from '../../reputation/client';
+import { sha256 } from '../../reputation/policy';
+import { flagged, type Item } from '../../reputation/types';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview, containerNotice, MIME_UNAVAILABLE } from '../../core/preview';
 import { isPrivacySignal } from '../../core/checks/privacy';
@@ -23,6 +26,10 @@ interface EligibleRow {
 }
 
 interface ActiveRow extends EligibleRow {
+  stopReports?: () => void;
+  reports?: Item[];
+  fingerprint?: Promise<string>;
+  canShowReports?: boolean;
   badge?: HTMLElement;
   entry?: ListEntry;
   queued?: boolean;
@@ -106,6 +113,7 @@ export interface ListScanner {
   setEnabled(on: boolean, policy?: ScanPolicy): void;
   status(): ListStatus | null;
   preview(id: string): Promise<PreviewResponse>;
+  reports(id: string): Item[];
 }
 
 /** Pre-scan the current top-frame list, with a shared two-request queue for scans and previews. */
@@ -122,6 +130,7 @@ export function createListScanner(): ListScanner | null {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function retire(job: ActiveRow): void {
+    job.stopReports?.();
     active.delete(job.row);
     job.badge?.remove();
     job.previewJob?.finish({ ok: false, error: 'stale' });
@@ -158,7 +167,7 @@ export function createListScanner(): ListScanner | null {
       if (active.has(row.row)) continue;
       const job: ActiveRow = { ...row };
       const cached = cache.get(row.key);
-      if (cached && rowShowsSubject(row.subjectText, cached.subject)) job.entry = cached;
+      if (!policy.vt?.enabled && cached && rowShowsSubject(row.subjectText, cached.subject)) job.entry = cached;
       active.set(row.row, job);
       added = true;
     }
@@ -181,7 +190,7 @@ export function createListScanner(): ListScanner | null {
       const raw = await fetchRawMail({ uid: job.uid, mbox: job.mbox, action: 'list' }, { maxBytes: MAX_BYTES });
       if (!isCurrent(job)) return;
       if (raw) {
-        const mail = await parseEml(raw, DEFAULT_CONFIG, { sourceCapped: raw.byteLength >= MAX_BYTES });
+        const mail = await parseEml(raw, DEFAULT_CONFIG, { sourceCapped: raw.byteLength >= MAX_BYTES, verifyFiles: verifyAttachments(policy) });
         if (!isCurrent(job)) return;
         if (rowShowsSubject(job.subjectText, mail.subject)) {
           const { verdict, coverage, disabled, attachments } = scanMail(mail, policy);
@@ -189,6 +198,17 @@ export function createListScanner(): ListScanner | null {
           const containerNotices = [...new Set(attachments.map(containerNotice).filter(Boolean))];
           const mimeUnavailable = coverage.includes('mime-unavailable');
           entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, containerNotices, mimeUnavailable } };
+          if (policy.vt?.enabled) {
+            job.fingerprint = sha256(raw).catch(() => '');
+            job.entry = entry;
+            job.stopReports = startReports(mail, policy, 'list', job.mbox + '/' + job.uid, () => isCurrent(job), items => {
+              if (entry.state.kind !== 'done') return;
+              job.reports = items;
+              entry.state.vt = items.some(flagged) ? 'flagged' : items.some(i => i.state === 'pending') ? 'pending'
+                : items.some(i => i.state === 'skipped' || i.state === 'failed') ? 'skipped' : undefined;
+              renderBadge(job);
+            });
+          }
         } else {
           entry = errorEntry('無法確認下載到的是這封信');
         }
@@ -202,7 +222,7 @@ export function createListScanner(): ListScanner | null {
     }
     if (!isCurrent(job)) return;
     job.entry = entry;
-    if (entry.state.kind === 'done') cache.set(job.key, entry);
+    if (entry.state.kind === 'done' && !policy.vt?.enabled) cache.set(job.key, entry);
     renderBadge(job);
   }
 
@@ -243,7 +263,9 @@ export function createListScanner(): ListScanner | null {
     }
     const warnings = [...notices].slice(0, 20);
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
-    return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources };
+    job.canShowReports = !!job.fingerprint && await job.fingerprint === await sha256(raw);
+    return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources,
+      ...(job.canShowReports ? { reports: job.reports } : {}) };
   }
 
   return {
@@ -285,6 +307,12 @@ export function createListScanner(): ListScanner | null {
         return { ...job.entry, previewId: job.previewId };
       });
       return summarizeList(entries, enabled, mailboxLabel(list), list.unreadUnknown);
+    },
+
+    reports(id) {
+      refresh();
+      const job = [...active.values()].find(row => row.previewId === id);
+      return job?.canShowReports ? job.reports ?? [] : [];
     },
 
     async preview(id) {

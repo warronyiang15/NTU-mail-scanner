@@ -7,7 +7,7 @@ import { describeVerdict, disabledText } from './render';
 /** State of the small score badge shown next to a mail in the message list. */
 export type BadgeState =
   | { kind: 'pending' }
-  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; containerNotices?: string[]; mimeUnavailable?: boolean }
+  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; containerNotices?: string[]; mimeUnavailable?: boolean; vt?: 'flagged' | 'pending' | 'skipped' }
   | { kind: 'error'; reason: string };
 
 const STYLE = `
@@ -55,8 +55,13 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   b.className = 'b ' + (incomplete ? 'pending' : v.level);
   const pixel = privacy.some(s => s.id === PIXEL_ID);
   b.textContent = String(v.score) + (limited ? '*' : '') + (pixel ? ' · 隱私' : '');
+  if (state.vt === 'flagged') {
+    b.className = 'b danger';
+    b.textContent += ' · VT ⚠';
+  } else if (state.vt) b.textContent += state.vt === 'pending' ? ' · VT…' : ' · VT?';
   host.title = [
-    `NTU Mail Scanner：${v.score}/10 ${label}`,
+    `NTU Mail Scanner：${v.score}/10 ${state.vt === 'flagged' ? 'VirusTotal 偵測到威脅' : label}`,
+    ...(state.vt === 'pending' ? ['VirusTotal 查詢中'] : state.vt === 'skipped' ? ['VirusTotal 部分項目未完成'] : []),
     ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
     ...(state.disabled?.length ? [disabledText(state.disabled)] : []),
     ...(state.containerNotices ?? []),

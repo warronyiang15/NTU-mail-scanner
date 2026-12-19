@@ -1,4 +1,6 @@
 import type { ListStatus } from '../platforms/list-status';
+import { showReports } from '../ui/reputation';
+import type { Item } from '../reputation/types';
 import type { ResourceInfo } from '../core/parse/html-privacy';
 import { attachmentList, disabledText, domainList, privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
@@ -48,11 +50,14 @@ export function bindPreviews() {
   const back = document.querySelector<HTMLButtonElement>('#reader-back')!;
   let selection: { tabId: number; id: string } | undefined;
   let listKey = '';
+  let refreshReports = false;
+  let pending = false;
 
   function close() {
     if (!selection) return;
     const id = selection.id;
     selection = undefined;
+    refreshReports = false;
     reader.hidden = true;
     subject.textContent = '';
     content.replaceChildren();
@@ -76,6 +81,10 @@ export function bindPreviews() {
       return;
     }
     const { preview, warnings } = response;
+    if (response.reports) {
+      showReports(content, response.reports);
+      refreshReports = response.reports.some(item => item.state === 'pending');
+    }
     if (preview.disabled?.length) content.append(line('p', disabledText(preview.disabled), 'notice'));
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));
@@ -127,6 +136,16 @@ export function bindPreviews() {
 
   return (tabId: number | undefined, status: ListStatus | null) => {
     const entries = status?.enabled && !status.unreadUnknown ? status.previews ?? [] : [];
+    if (selection && selection.tabId === tabId && refreshReports && !pending) {
+      const request = selection;
+      pending = true;
+      void chrome.tabs.sendMessage(selection.tabId, { type: 'vt/preview', id: selection.id }, { frameId: 0 })
+        .then((items: Item[]) => {
+          if (selection !== request || !Array.isArray(items)) return;
+          showReports(content, items);
+          refreshReports = items.some(item => item.state === 'pending');
+        }).catch(() => {}).finally(() => { pending = false; });
+    }
     const key = JSON.stringify([tabId, entries]);
     if (key === listKey) return;
     listKey = key;
@@ -141,6 +160,8 @@ export function bindPreviews() {
         button.title = entry.subject || '（無主旨）';
         button.append(line('span', labels[entry.level], 'chip ' + entry.level),
           line('span', button.title, 'subject'));
+        if (entry.vt) button.append(line('span', entry.vt === 'flagged' ? 'VT ⚠' : entry.vt === 'pending' ? 'VT…' : 'VT?',
+          'chip ' + (entry.vt === 'flagged' ? 'danger' : 'caution')));
         if (entry.privacy) {
           button.append(line('span', entry.privacy === 'pixel' ? '疑似追蹤像素' : '外部資源', 'privacy-tag small'));
         }

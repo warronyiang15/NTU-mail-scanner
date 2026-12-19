@@ -93,7 +93,11 @@ export function inspectHtml(html: string): HtmlInfo {
           limited = true;
           return;
         }
-        const link = webLink(href, tag === 'area' ? attrs.alt ?? '' : '');
+        const link: Link & { downloadName?: string } = webLink(href, tag === 'area' ? attrs.alt ?? '' : '');
+        if (attrs.download) {
+          if (attrs.download.length > MAX_HTML_URL_LENGTH) limited = true;
+          else link.downloadName = attrs.download;
+        }
         anchors.push(link);
         if (footerAt) (footerAnchors ??= new Set()).add(link);
         if (tag === 'a') anchor = link;
@@ -163,7 +167,7 @@ export function mergeLinks(anchors: Link[], text: string): Link[] {
   const seen = new Set<string>();
   const seenHref = new Set<string>();
   for (const link of anchors) {
-    const key = link.href + '\u0000' + link.text;
+    const key = link.href + '\u0000' + link.text + '\u0000' + ('downloadName' in link ? link.downloadName : '');
     if (seen.has(key)) continue;
     seen.add(key);
     seenHref.add(link.href);

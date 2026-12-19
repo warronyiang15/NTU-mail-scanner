@@ -32,7 +32,8 @@ export interface ListStatus {
   withPossiblePixels: number;
   /** Highest-scoring mails at "caution" or above, at most 5 */
   top: Array<{ subject: string; score: number; level: Level }>;
-  previews: Array<{ id: string; subject: string; level: Level; partial: boolean; privacy?: 'remote' | 'pixel' }>;
+  previews: Array<{ id: string; subject: string; level: Level; partial: boolean; privacy?: 'remote' | 'pixel';
+    vt?: 'pending' | 'flagged' | 'skipped' }>;
 }
 
 /** Summarize the entries of the mails on screen (undefined = not scanned yet). */
@@ -82,6 +83,7 @@ export function summarizeList(
     if (e.previewId) status.previews.push({
       id: e.previewId, subject, level: v.level, partial: e.state.partial,
       privacy: pixel ? 'pixel' : remote ? 'remote' : undefined,
+      ...(e.state.vt ? { vt: e.state.vt } : {}),
     });
     if (!v.authChecked) status.unverified++;
     if (v.score >= SCORING.thresholds.caution) risky.push({ subject, score: v.score, level: v.level });
