@@ -1,7 +1,7 @@
 import PostalMime, { type Address as PMAddress, type RawEmail } from 'postal-mime';
-import type { Address, Attachment, Config, ParsedMail } from '../types';
+import type { Address, Attachment, Config } from '../types';
 import { pickTrustedAuthResults } from './auth-results';
-import { extractLinks, htmlToText } from './html';
+import { inspectHtml, mergeLinks, type MailWithHtml } from './html';
 import { toAddress } from './mail';
 
 function flatten(list: PMAddress[] | PMAddress | undefined): Address[] {
@@ -18,12 +18,13 @@ function toBytes(content: ArrayBuffer | Uint8Array | string): Uint8Array {
 }
 
 /** Raw mail (.eml content) → ParsedMail */
-export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>): Promise<ParsedMail> {
+export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>): Promise<MailWithHtml> {
   const email = await PostalMime.parse(raw);
 
   const headers = email.headers.map((h) => ({ key: h.key, value: h.value }));
   const html = email.html ?? null;
-  const text = email.text?.trim() ? email.text : html ? htmlToText(html) : '';
+  const htmlInfo = html ? inspectHtml(html) : undefined;
+  const text = email.text?.trim() ? email.text : htmlInfo?.text ?? '';
 
   const attachments: Attachment[] = email.attachments.map((a) => {
     const content = toBytes(a.content);
@@ -46,7 +47,8 @@ export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuths
     headers,
     text,
     html,
-    links: extractLinks(html, text),
+    htmlInfo,
+    links: mergeLinks(htmlInfo?.anchors ?? [], [email.text, htmlInfo?.unlinkedText].join('\n')),
     attachments,
     auth: pickTrustedAuthResults(headers, config),
   };

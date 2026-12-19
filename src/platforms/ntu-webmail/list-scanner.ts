@@ -1,169 +1,295 @@
 import { DEFAULT_CONFIG } from '../../core/config';
-import { analyzeMail } from '../../core/engine';
+import { analyzeMailDetailed } from '../../core/engine';
 import { parseEml } from '../../core/parse/mime';
-import { createBadge, setBadge, type BadgeState } from '../../ui/badge';
+import { buildPreview } from '../../core/preview';
+import { createBadge, setBadge } from '../../ui/badge';
 import { summarizeList, type ListEntry, type ListStatus } from '../list-status';
+import type { PreviewResponse } from '../messages';
 import { createQueue } from '../queue';
 import { fetchRawMail } from './fetch-raw';
-import { rowShowsSubject, uidFromRowId } from './roundcube';
-
-/**
- * Message-list scanning: score every mail in the list before it is opened, and show the
- * score as a badge in front of its subject. Runs in the top frame of NTU WebMail.
- *
- * - Only the first MAX_BYTES of each mail are downloaded (headers and body text; most
- *   attachments are skipped), so a list score can differ slightly from the opened-mail panel.
- * - At most CONCURRENCY downloads run at once, to keep the load on the mail server low.
- * - Results are cached per page load; re-rendered rows get their badge back from the cache.
- * - Downloading the source does not mark a mail as read (checked on NTU WebMail, 2026-12-17).
- */
+import { messageRowState, rowShowsSubject, uidFromRowId } from './roundcube';
 
 const MAX_BYTES = 256 * 1024;
 const CONCURRENCY = 2;
-const BADGE_ATTR = 'data-ntu-mail-scanner-badge';
-const ROWS = '#messagelist tbody tr[id^="rcmrow"]';
+const BADGE = '[data-ntu-mail-scanner-badge]';
 
-/** The selected folder in the folder list (checked on NTU WebMail, 2026-12-17). */
-function selectedFolderLink(): HTMLAnchorElement | null {
-  return document.querySelector<HTMLAnchorElement>('#mailboxlist li.selected > a');
+interface EligibleRow {
+  row: HTMLTableRowElement;
+  mbox: string;
+  uid: string;
+  key: string;
+  subjectText: string;
 }
 
-/** IMAP name of the folder whose list is shown, e.g. "INBOX" */
-function currentMailbox(): string {
-  const a = selectedFolderLink();
-  const fromLink = a?.getAttribute('rel') || (a?.href ? new URL(a.href).searchParams.get('_mbox') : null);
-  return fromLink || new URL(location.href).searchParams.get('_mbox') || 'INBOX';
+interface ActiveRow extends EligibleRow {
+  badge?: HTMLElement;
+  entry?: ListEntry;
+  queued?: boolean;
+  previewId?: string;
+  previewJob?: {
+    promise: Promise<PreviewResponse>;
+    finish: (result: PreviewResponse) => void;
+  };
 }
 
-/** Folder name as shown to the user, e.g. "收件匣" (without the unread count) */
-function currentMailboxLabel(): string {
-  const a = selectedFolderLink();
-  if (!a) return currentMailbox();
-  const copy = a.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll('.unreadcount').forEach((e) => e.remove());
-  return copy.textContent?.trim() || currentMailbox();
-}
+function readList() {
+  const table = document.querySelector('#messagelist');
+  if (!table) return null;
 
-async function scanOne(mbox: string, uid: string, rowId: string): Promise<ListEntry> {
-  try {
-    const raw = await fetchRawMail({ uid, mbox, action: 'list' }, { maxBytes: MAX_BYTES });
-    if (!raw) return { state: { kind: 'error', reason: '無法下載原始信（細節見 Console）' }, subject: '' };
-    const mail = await parseEml(raw, DEFAULT_CONFIG);
-    const rowText = document.getElementById(rowId)?.textContent ?? '';
-    if (!rowShowsSubject(rowText, mail.subject)) {
-      console.warn(`[ntu-mail-scanner] list: downloaded mail does not match row ${rowId} (folder "${mbox}")`);
-      return { state: { kind: 'error', reason: '無法確認下載到的是這封信' }, subject: mail.subject };
-    }
-    const state: BadgeState = {
-      kind: 'done',
-      verdict: analyzeMail(mail, DEFAULT_CONFIG),
-      partial: raw.byteLength >= MAX_BYTES,
-    };
-    return { state, subject: mail.subject };
-  } catch (err) {
-    console.warn(`[ntu-mail-scanner] list: scan of ${mbox}/${uid} failed`, err);
-    return { state: { kind: 'error', reason: '掃描失敗' }, subject: '' };
+  const selected = document.querySelector<HTMLAnchorElement>('#mailboxlist li.selected > a');
+  const params = new URL(location.href).searchParams;
+  const linkedMailbox = new URLSearchParams(selected?.search).get('_mbox');
+  const mbox = selected?.getAttribute('rel') || linkedMailbox || params.get('_mbox') || 'INBOX';
+  const page = params.get('_page') ?? '';
+  const rows: EligibleRow[] = [];
+  let recognized = false;
+  const candidates = table.querySelectorAll<HTMLTableRowElement>('tbody tr');
+
+  for (const row of candidates) {
+    const state = messageRowState(row.className);
+    if (state === 'unknown') continue;
+    recognized = true;
+    if (state !== 'unread' || row.hidden || row.style.display === 'none') continue;
+    const uid = uidFromRowId(row.id);
+    // A folder's IMAP UIDs are numeric. Composite search-result IDs can name other folders.
+    if (!uid || !/^[1-9]\d{0,9}$/.test(uid) || Number(uid) > 0xffffffff) continue;
+
+    const link = row.querySelector<HTMLAnchorElement>('td.subject a');
+    const linkParams = new URLSearchParams(link?.search);
+    // During a folder switch, the selected folder and rendered rows may update separately.
+    if (linkParams.has('_mbox') && linkParams.get('_mbox') !== mbox) continue;
+    const linkedUid = linkParams.get('_uid') ?? linkParams.get('_draft_uid');
+    if (linkedUid !== null && linkedUid !== uid) continue;
+
+    const subject = link ?? row.querySelector('td.subject') ?? row;
+    rows.push({ row, mbox, uid, key: JSON.stringify([mbox, uid]), subjectText: subject.textContent ?? '' });
   }
+
+  return { table, selected, mbox, page, rows, unreadUnknown: candidates.length > 0 && !recognized };
 }
+
+function mailboxLabel(list: NonNullable<ReturnType<typeof readList>>): string {
+  const copy = list.selected?.cloneNode(true) as HTMLElement | undefined;
+  copy?.querySelectorAll('.unreadcount').forEach((e) => e.remove());
+  return copy?.textContent?.trim() || list.mbox;
+}
+
+/** Only Roundcube's mutations can change row eligibility. Badge updates must not queue scans. */
+function isListMutation(mutation: MutationRecord): boolean {
+  if (mutation.target instanceof Element && mutation.target.closest(BADGE)) return false;
+  if (mutation.type !== 'childList') return true;
+  const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+  return nodes.some((node) => !(node instanceof Element && node.matches(BADGE)));
+}
+
+function mailboxChanged(mutation: MutationRecord): boolean {
+  const { target, attributeName, oldValue } = mutation;
+  if (!(target instanceof Element)) return false;
+  if (attributeName === 'class' && target.matches('#mailboxlist li')) {
+    return Boolean(oldValue?.split(/\s+/).includes('selected')) !== target.classList.contains('selected');
+  }
+  return (attributeName === 'rel' || attributeName === 'href') && target.matches('#mailboxlist li.selected > a');
+}
+
+function rowChanged(row: HTMLTableRowElement, mutation: MutationRecord): boolean {
+  if ([...mutation.removedNodes].some((node) => node.contains(row))) return true;
+  if (mutation.target !== row) return false;
+  if (mutation.attributeName === 'class') return messageRowState(mutation.oldValue ?? '') !== messageRowState(row.className);
+  return mutation.attributeName === 'id' || mutation.attributeName === 'hidden'
+    || (mutation.attributeName === 'style' && /\bdisplay\s*:\s*none\b/i.test(mutation.oldValue ?? ''));
+}
+
+const errorEntry = (reason: string): ListEntry => ({ state: { kind: 'error', reason }, subject: '' });
 
 export interface ListScanner {
-  /** Turn list scanning on or off; turning it off removes the badges and stops new downloads. */
   setEnabled(on: boolean): void;
-  /** Status of the list on screen, for the popup; null if no message list is shown */
   status(): ListStatus | null;
+  preview(id: string): Promise<PreviewResponse>;
 }
 
-/** Create the list scanner (disabled until setEnabled(true)); null outside the top frame. */
+/** Pre-scan the current top-frame list, with a shared two-request queue for scans and previews. */
 export function createListScanner(): ListScanner | null {
-  if (window.top !== window) return null; // the list is only in the top frame
+  if (window.top !== window) return null;
 
   let enabled = false;
   const cache = new Map<string, ListEntry>();
-  const inFlight = new Set<string>();
+  const active = new Map<HTMLTableRowElement, ActiveRow>();
   const queue = createQueue(CONCURRENCY);
+  let previous: ReturnType<typeof readList> = null;
   let observer: MutationObserver | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const badgeOf = (row: Element) => row.querySelector<HTMLElement>(`[${BADGE_ATTR}]`);
-  const rowKey = (row: Element, mbox: string) => {
-    const uid = uidFromRowId(row.id);
-    return uid ? { uid, key: `${mbox}/${uid}` } : null;
-  };
+  function retire(job: ActiveRow): void {
+    active.delete(job.row);
+    job.badge?.remove();
+    job.previewJob?.finish({ ok: false, error: 'stale' });
+  }
 
-  const scanRows = () => {
-    if (!enabled) return;
-    const rows = document.querySelectorAll<HTMLTableRowElement>(ROWS);
-    if (rows.length === 0) return;
-    const mbox = currentMailbox();
-
-    for (const row of rows) {
-      const id = rowKey(row, mbox);
-      if (!id) continue;
-      const { uid, key } = id;
-
-      let host = badgeOf(row);
-      if (host?.dataset.key === key) continue; // already shown or being scanned
-      if (!host) {
-        host = createBadge();
-        host.setAttribute(BADGE_ATTR, '');
-        (row.querySelector('td.subject') ?? row.cells[1] ?? row.cells[0])?.prepend(host);
-      }
-      host.dataset.key = key;
-
-      const cached = cache.get(key);
-      if (cached) {
-        setBadge(host, cached.state);
-        continue;
-      }
-      setBadge(host, { kind: 'pending' });
-      if (inFlight.has(key)) continue;
-
-      inFlight.add(key);
-      const rowId = row.id;
-      queue.push(async () => {
-        const entry = await scanOne(mbox, uid, rowId);
-        cache.set(key, entry);
-        inFlight.delete(key);
-        if (!enabled) return;
-        // The row may have been re-rendered meanwhile: look the badge up again.
-        const current = document.getElementById(rowId);
-        const badge = current && badgeOf(current);
-        if (badge?.dataset.key === key) setBadge(badge, entry.state);
-      });
+  function renderBadge(job: ActiveRow): void {
+    if (!job.badge?.isConnected) {
+      const slot = job.row.querySelector('td.subject') ?? job.row.cells[1] ?? job.row.cells[0];
+      if (!slot) return;
+      job.badge = createBadge();
+      job.badge.setAttribute('data-ntu-mail-scanner-badge', '');
+      slot.prepend(job.badge);
     }
-  };
+    setBadge(job.badge, job.entry?.state ?? { kind: 'pending' });
+  }
+
+  function refresh(mutations = observer?.takeRecords() ?? []): ReturnType<typeof readList> {
+    const list = readList();
+    if (!enabled) return list;
+
+    const eligible = new Map(list?.rows.map((row) => [row.row, row]));
+    const contextChanged = previous?.table !== list?.table || previous?.mbox !== list?.mbox
+      || previous?.page !== list?.page || mutations.some(mailboxChanged);
+    previous = list;
+
+    for (const job of active.values()) {
+      const current = eligible.get(job.row);
+      if (contextChanged || current?.key !== job.key || current.subjectText !== job.subjectText
+        || mutations.some((mutation) => rowChanged(job.row, mutation))) retire(job);
+    }
+
+    let added = false;
+    for (const row of eligible.values()) {
+      if (active.has(row.row)) continue;
+      const job: ActiveRow = { ...row };
+      const cached = cache.get(row.key);
+      if (cached && rowShowsSubject(row.subjectText, cached.subject)) job.entry = cached;
+      active.set(row.row, job);
+      added = true;
+    }
+    if (added || mutations.some(isListMutation)) {
+      clearTimeout(timer);
+      timer = setTimeout(scanRows, 300);
+    }
+    return list;
+  }
+
+  function isCurrent(job: ActiveRow): boolean {
+    refresh();
+    return enabled && active.get(job.row) === job;
+  }
+
+  async function scan(job: ActiveRow): Promise<void> {
+    let entry: ListEntry;
+    try {
+      if (!isCurrent(job)) return;
+      const raw = await fetchRawMail({ uid: job.uid, mbox: job.mbox, action: 'list' }, { maxBytes: MAX_BYTES });
+      if (!isCurrent(job)) return;
+      if (raw) {
+        const mail = await parseEml(raw, DEFAULT_CONFIG);
+        if (rowShowsSubject(job.subjectText, mail.subject)) {
+          const { verdict, coverage } = analyzeMailDetailed(mail, DEFAULT_CONFIG);
+          const partial = raw.byteLength >= MAX_BYTES || coverage.length > 0;
+          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial } };
+        } else {
+          entry = errorEntry('無法確認下載到的是這封信');
+        }
+      } else {
+        entry = errorEntry('無法下載原始信');
+      }
+    } catch {
+      entry = errorEntry('掃描失敗');
+    } finally {
+      job.queued = false;
+    }
+    if (!isCurrent(job)) return;
+    job.entry = entry;
+    if (entry.state.kind === 'done') cache.set(job.key, entry);
+    renderBadge(job);
+  }
+
+  function scanRows(): void {
+    refresh();
+    for (const job of active.values()) {
+      if (!job.badge?.isConnected) renderBadge(job);
+      if (job.entry || job.queued) continue;
+      job.queued = true;
+      queue.push(() => scan(job));
+    }
+  }
+
+  async function readPreview(job: ActiveRow, entry: ListEntry): Promise<PreviewResponse> {
+    if (!isCurrent(job)) return { ok: false, error: 'stale' };
+    const raw = await fetchRawMail({ uid: job.uid, mbox: job.mbox, action: 'list' }, { maxBytes: MAX_BYTES });
+    if (!isCurrent(job)) return { ok: false, error: 'stale' };
+    if (!raw) return { ok: false, error: 'failed' };
+    const mail = await parseEml(raw, DEFAULT_CONFIG);
+    if (!isCurrent(job) || mail.subject !== entry.subject || !rowShowsSubject(job.subjectText, mail.subject)) {
+      return { ok: false, error: 'stale' };
+    }
+
+    // Warnings must describe these bytes, even if the earlier scan was incomplete.
+    const { verdict, coverage } = analyzeMailDetailed(mail, DEFAULT_CONFIG);
+    const titles = verdict.signals.filter(s => s.points > 0).map(s => s.title.slice(0, 160));
+    const warnings = [...new Set(titles)].slice(0, 20);
+    const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0);
+    return { ok: true, preview, warnings };
+  }
 
   return {
     setEnabled(on) {
       if (on === enabled) return;
       enabled = on;
       if (on) {
-        // The list is loaded and replaced by Roundcube's own scripts (paging, folders, new mail).
-        observer = new MutationObserver(() => {
-          clearTimeout(timer);
-          timer = setTimeout(scanRows, 300);
+        observer = new MutationObserver((mutations) => {
+          const changes = mutations.filter(isListMutation);
+          if (changes.length) refresh(changes);
         });
-        observer.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeOldValue: true,
+          attributeFilter: ['class', 'id', 'style', 'hidden', 'rel', 'href'],
+        });
         scanRows();
       } else {
         observer?.disconnect();
         observer = null;
         clearTimeout(timer);
-        queue.clear(); // downloads already running finish and are cached, but nothing new starts
-        inFlight.clear();
-        document.querySelectorAll(`[${BADGE_ATTR}]`).forEach((e) => e.remove());
+        queue.clear();
+        for (const job of active.values()) retire(job);
+        previous = null;
       }
     },
 
     status() {
-      const rows = [...document.querySelectorAll(ROWS)];
-      if (rows.length === 0 && !document.querySelector('#messagelist')) return null;
-      const mbox = currentMailbox();
-      const entries = rows.map((row) => {
-        const id = rowKey(row, mbox);
-        return id ? cache.get(id.key) : undefined;
+      const list = refresh();
+      if (!list) return null;
+      const entries = list.rows.map(({ row }) => {
+        const job = active.get(row);
+        if (!job?.entry || job.entry.state.kind !== 'done') return job?.entry;
+        job.previewId ??= crypto.randomUUID();
+        return { ...job.entry, previewId: job.previewId };
       });
-      return summarizeList(entries, enabled, currentMailboxLabel());
+      return summarizeList(entries, enabled, mailboxLabel(list), list.unreadUnknown);
+    },
+
+    async preview(id) {
+      const list = refresh();
+      if (!enabled || !list || list.unreadUnknown) return { ok: false, error: 'unavailable' };
+      const job = [...active.values()].find((row) => row.previewId === id);
+      if (job?.entry?.state.kind !== 'done') return { ok: false, error: 'stale' };
+      if (job.previewJob) return job.previewJob.promise;
+
+      const entry = job.entry;
+      let finish!: (result: PreviewResponse) => void;
+      const promise = new Promise<PreviewResponse>((resolve) => { finish = resolve; });
+      job.previewJob = { promise, finish };
+      queue.push(async () => {
+        try {
+          const result = await readPreview(job, entry);
+          finish(isCurrent(job) ? result : { ok: false, error: 'stale' });
+        } catch {
+          finish(isCurrent(job) ? { ok: false, error: 'failed' } : { ok: false, error: 'stale' });
+        } finally {
+          job.previewJob = undefined;
+        }
+      });
+      return promise;
     },
   };
 }

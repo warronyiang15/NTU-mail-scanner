@@ -1,4 +1,7 @@
-import { analyzeEml } from '../core/engine';
+import { bindPreviews } from './preview';
+import { analyzeMailDetailed } from '../core/engine';
+import { DEFAULT_CONFIG } from '../core/config';
+import { parseEml } from '../core/parse/mime';
 import type { Level } from '../core/types';
 import type { ListStatus } from '../platforms/list-status';
 import { STATUS_REQUEST, type StatusRequest, type StatusResponse } from '../platforms/messages';
@@ -6,7 +9,7 @@ import { loadSettings, saveSettings, type Settings } from '../platforms/settings
 import { createPanelRoot, renderVerdict } from '../ui/render';
 
 const WEBMAIL_URL = 'https://wmail1.cc.ntu.edu.tw/rc/';
-const LEVEL_LABEL: Record<Level, string> = { danger: '危險', caution: '注意', safe: '安全' };
+const LEVEL_LABEL: Record<Level, string> = { danger: '危險', caution: '注意', safe: '低分' };
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -25,12 +28,10 @@ function el<K extends keyof HTMLElementTagNameMap>(
 // ───────────────────────── Status ─────────────────────────
 
 /** Ask the active tab's top frame for its status; null if it is not an NTU WebMail tab. */
-async function queryStatus(): Promise<StatusResponse | null> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id === undefined) return null;
+async function queryStatus(tabId: number): Promise<StatusResponse | null> {
   try {
     const req: StatusRequest = { type: STATUS_REQUEST };
-    const res = (await chrome.tabs.sendMessage(tab.id, req, { frameId: 0 })) as StatusResponse | undefined;
+    const res = (await chrome.tabs.sendMessage(tabId, req, { frameId: 0 })) as StatusResponse | undefined;
     return res?.platform ? res : null;
   } catch {
     return null; // no content script in this tab, i.e. not NTU WebMail
@@ -55,11 +56,18 @@ function renderNotWebmail(box: HTMLElement): void {
 }
 
 function renderList(box: HTMLElement, s: ListStatus): void {
-  const header = el('div', 'folder', el('b', '', s.mailboxLabel || '信件列表'), el('span', 'muted', `這一頁 ${s.total} 封`));
+  const header = el('div', 'folder', el('b', '', s.mailboxLabel || '信件列表'), el('span', 'muted', `本頁未讀 ${s.total} 封`));
 
   if (!s.enabled) {
-    box.replaceChildren(header, el('p', 'muted', '列表掃描已關閉。打開下方「自動掃描收件匣列表」即可在列表上看到分數。'));
+    box.replaceChildren(header, el('p', 'muted', '列表掃描已關閉。打開下方「自動掃描未讀信件」即可在列表上看到分數。'));
     setDot(null, '列表掃描已關閉');
+    return;
+  }
+
+  if (s.unreadUnknown || s.total === 0) {
+    const message = s.unreadUnknown ? '無法辨識未讀狀態' : '本頁沒有未讀信件。';
+    box.replaceChildren(el('b', '', s.mailboxLabel), el('p', 'muted', message));
+    setDot(null, message);
     return;
   }
 
@@ -81,6 +89,7 @@ function renderList(box: HTMLElement, s: ListStatus): void {
   }
 
   const notes = [
+    s.partial > 0 ? '內容不完整 ' + s.partial + ' 封' : '',
     s.errors > 0 ? `無法掃描 ${s.errors} 封` : '',
     s.unverified > 0 ? `未驗證寄件者 ${s.unverified} 封` : '',
   ].filter(Boolean);
@@ -99,18 +108,23 @@ function renderList(box: HTMLElement, s: ListStatus): void {
         }),
       ),
     );
-  } else if (s.pending === 0 && s.scanned > 0) {
-    parts.push(el('div', 'small', '這一頁沒有需要注意的信。'));
   }
 
   box.replaceChildren(...parts);
-  const worst: Level | null = s.levels.danger ? 'danger' : s.levels.caution ? 'caution' : s.scanned ? 'safe' : null;
+  const worst: Level | null = s.levels.danger ? 'danger' : s.levels.caution ? 'caution' : s.scanned && !s.partial && !s.errors ? 'safe' : null;
   setDot(worst, worst ? `這一頁最高等級：${LEVEL_LABEL[worst]}` : '尚未掃描');
 }
 
+const updatePreviews = bindPreviews();
+let poll = 0;
+
 async function refreshStatus(): Promise<void> {
   const box = $('#status');
-  const res = await queryStatus();
+  const id = ++poll;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const res = tab?.id === undefined ? null : await queryStatus(tab.id);
+  if (id !== poll) return;
+  updatePreviews(tab?.id, res?.list ?? null);
   if (!res) return renderNotWebmail(box);
   if (!res.list) {
     box.replaceChildren(el('p', 'muted', '目前頁面沒有信件列表（例如設定頁或完整檢視一封信）。'));
@@ -132,6 +146,7 @@ async function initSettings(): Promise<void> {
   for (const [key, input] of Object.entries(toggles) as Array<[keyof Settings, HTMLInputElement]>) {
     input.checked = settings[key];
     input.addEventListener('change', async () => {
+      if (key === 'listScan' && !input.checked) updatePreviews(undefined, null);
       await saveSettings({ [key]: input.checked });
       setTimeout(() => void refreshStatus(), 300); // give the tab a moment to apply it
     });
@@ -149,7 +164,8 @@ const resultRoot = createPanelRoot($('#result'));
 async function scan(raw: string | ArrayBuffer): Promise<void> {
   errorEl.textContent = '';
   try {
-    renderVerdict(resultRoot, await analyzeEml(raw));
+    const { verdict, coverage } = analyzeMailDetailed(await parseEml(raw, DEFAULT_CONFIG));
+    renderVerdict(resultRoot, verdict, coverage.length > 0);
   } catch (err) {
     errorEl.textContent = `無法解析這封信：${(err as Error).message}`;
   }

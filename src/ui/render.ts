@@ -45,14 +45,16 @@ export function createPanelRoot(host: HTMLElement): ShadowRoot {
 }
 
 /** Render the verdict into root (replacing any previous panel). */
-export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict): void {
+export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, partial = false): void {
   root.querySelector('.panel')?.remove();
 
-  const panel = el('div', `panel ${verdict.level}`);
+  const incomplete = partial && verdict.level === 'safe';
+  const panel = el('div', `panel ${incomplete ? 'partial' : verdict.level}`);
   const head = el('div', 'head');
-  head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', LEVEL_TEXT[verdict.level]));
+  head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', incomplete ? '部分結果' : LEVEL_TEXT[verdict.level]));
   panel.append(head);
 
+  if (partial) panel.append(el('p', 'warn', '⚠ 掃描不完整，部分內容或規則未檢查。'));
   if (!verdict.authChecked) {
     panel.append(el('p', 'warn', '⚠ 未驗證寄件者：拿不到收信伺服器的 SPF/DKIM/DMARC 結果'));
   }

@@ -3,7 +3,7 @@
  * Content scripts listen for changes, so a toggle in the popup applies to open WebMail tabs at once.
  */
 export interface Settings {
-  /** Scan every mail in the message list without opening it, and show a score badge */
+  /** Pre-scan unread messages listed on the current page and show score badges. */
   listScan: boolean;
   /** Show the full result panel when a mail is opened */
   openScan: boolean;

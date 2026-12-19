@@ -38,6 +38,23 @@
       button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
       button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
+      /* Keep preview controls outside the status poll's replaceChildren target. */
+      #preview-list { max-height: 164px; overflow-y: auto; }
+      #preview-list button { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+                             border: none; border-radius: 4px; padding: 6px 3px; }
+      #preview-list button:hover { background: var(--bg); }
+      #preview-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      #preview-list .action { margin-left: auto; color: var(--accent); flex: none; }
+      #preview-list .small { flex: none; }
+      #reader { overflow-wrap: anywhere; }
+      #reader .row { justify-content: space-between; margin-top: 0; }
+      #reader .row h2 { margin: 0; color: var(--accent); }
+      #reader .notice { background: #fff4d6; color: #764300; padding: 6px 8px; border-radius: 4px; }
+      #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
+      #reader ul { padding-left: 18px; }
+      #reader-subject { font-size: 15px; margin-bottom: 12px; }
+      #reader-content h2 { color: var(--muted); font-weight: 500; border-top: 1px solid var(--line); padding-top: 8px; }
+
       /* Settings */
       .toggle { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
       .toggle + .toggle { border-top: 1px solid var(--bg); }
@@ -67,33 +84,49 @@
       <h1>NTU Mail Scanner</h1>
     </header>
 
-    <section id="status" class="card"><span class="muted">讀取中…</span></section>
+    <main id="dashboard" tabindex="-1">
+      <section id="status" class="card"><span class="muted">讀取中…</span></section>
 
-    <section class="card">
-      <h2>設定</h2>
-      <label class="toggle">
-        <input type="checkbox" id="opt-list" />
-        <span>
-          <b>自動掃描收件匣列表</b>
-          <small>不用點開信件，就在每封信的主旨前顯示分數。每封信只讀前 256 KB。</small>
-        </span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" id="opt-open" />
-        <span>
-          <b>點開信件時顯示完整結果</b>
-          <small>在信件標頭下方顯示分數與所有理由。</small>
-        </span>
-      </label>
+      <section id="previews" class="card" hidden>
+        <h2>未讀信件 · 純文字預覽</h2>
+        <div id="preview-list"></div>
+      </section>
+
+      <section class="card">
+        <h2>設定</h2>
+        <label class="toggle">
+          <input type="checkbox" id="opt-list" />
+          <span>
+            <b>自動掃描未讀信件</b>
+            <small>只掃描本頁未讀信件。掃描與純文字預覽各讀取前 256 KB，不會開啟信件。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-open" />
+          <span>
+            <b>點開信件時顯示完整結果</b>
+            <small>在信件標頭下方顯示分數與所有理由。</small>
+          </span>
+        </label>
+      </section>
+
+      <details class="card">
+        <summary>手動檢查 .eml 檔</summary>
+        <div class="row"><input id="file" type="file" accept=".eml,message/rfc822" /></div>
+        <textarea id="raw" placeholder="或貼上原始信件（含標頭）"></textarea>
+        <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
+        <div id="result"></div>
+      </details>
+    </main>
+
+    <section id="reader" class="card" aria-labelledby="reader-subject" hidden>
+      <div class="row">
+        <button id="reader-back">← 返回列表</button>
+        <h2>純文字預覽</h2>
+      </div>
+      <h2 id="reader-subject"></h2>
+      <div id="reader-content" aria-live="polite"></div>
     </section>
-
-    <details class="card">
-      <summary>手動檢查 .eml 檔</summary>
-      <div class="row"><input id="file" type="file" accept=".eml,message/rfc822" /></div>
-      <textarea id="raw" placeholder="或貼上原始信件（含標頭）"></textarea>
-      <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
-      <div id="result"></div>
-    </details>
 
     <footer class="muted small">所有分析都在本機進行，信件不會傳到外部。</footer>
     <script type="module" src="./popup.ts"></script>

@@ -1,27 +1,40 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
 import { DEFAULT_CONFIG } from './config';
+import type { MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
 import { scoreSignals } from './score';
 import type { Check, Config, ParsedMail, Signal, Verdict } from './types';
 
-/** Run every check on a parsed mail and return the verdict. */
-export function analyzeMail(
-  mail: ParsedMail,
+export interface Analysis {
+  verdict: Verdict;
+  /** Reasons the analysis was incomplete. Never include mail contents or exceptions. */
+  coverage: Array<'dom-only' | 'analysis-limit' | 'check-error'>;
+}
+
+export function analyzeMailDetailed(
+  mail: MailWithHtml,
   config: Config = DEFAULT_CONFIG,
   checks: Check[] = ALL_CHECKS,
-): Verdict {
+): Analysis {
   const ctx = { config };
   const signals: Signal[] = [];
+  const coverage: Analysis['coverage'] = [];
+  if (mail.source === 'dom') coverage.push('dom-only');
+  if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
   for (const check of checks) {
     try {
       signals.push(...check(mail, ctx));
-    } catch (err) {
-      // One broken check must not break the whole scan.
-      console.error(`[ntu-mail-scanner] check "${check.name}" failed:`, err);
+    } catch {
+      // Preserve other checks, but a skipped rule must never result in an all-clear.
+      if (!coverage.includes('check-error')) coverage.push('check-error');
     }
   }
-  return scoreSignals(signals, mail.auth !== null);
+  return { verdict: scoreSignals(signals, mail.auth !== null), coverage };
+}
+
+export function analyzeMail(mail: ParsedMail, config = DEFAULT_CONFIG, checks = ALL_CHECKS): Verdict {
+  return analyzeMailDetailed(mail, config, checks).verdict;
 }
 
 /** Parse a raw mail (.eml) and analyze it. */

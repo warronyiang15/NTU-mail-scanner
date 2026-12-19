@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+// @vitest-environment-options {"url":"https://wmail1.cc.ntu.edu.tw/rc/?_task=mail"}
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createListScanner, type ListScanner } from '../src/platforms/ntu-webmail/list-scanner';
+
+const BADGE = '[data-ntu-mail-scanner-badge]';
+const token = 'synthetic-token';
+const rowId = (uid: string) => 'rcmrow' + btoa(uid).replace(/=+$/, '');
+
+function row(uid: string, subject: string, className = 'message unread'): HTMLTableRowElement {
+  const result = document.createElement('tr');
+  result.id = rowId(uid);
+  result.className = className;
+  const cell = result.insertCell();
+  cell.className = 'subject';
+  cell.textContent = subject;
+  return result;
+}
+
+function mail(subject: string, body: string): Response {
+  const source = [
+    'From: Student <student@example.test>',
+    'To: Recipient <recipient@example.test>',
+    `Subject: ${subject}`,
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    body,
+    '',
+  ].join('\r\n');
+  return new Response(source, { headers: { 'Content-Type': 'message/rfc822' } });
+}
+
+function deferredResponse() {
+  let finish!: (result: Response) => void;
+  const promise = new Promise<Response>((resolve) => { finish = resolve; });
+  return { promise, finish };
+}
+
+let scanner: ListScanner;
+const fetchMock = vi.fn<typeof fetch>();
+const tbody = () => document.querySelector('tbody')!;
+const ids = () => scanner.status()!.previews.map(({ id }) => id);
+const folder = () => document.querySelector('#mailboxlist li.selected a')!;
+const requested = () => fetchMock.mock.calls.map(([url]) => new URL(String(url)));
+
+beforeEach(() => {
+  history.replaceState({}, '', '?_task=mail');
+  document.body.innerHTML = `
+    <input type="hidden" name="_token" value="${token}">
+    <ul id="mailboxlist"><li class="selected"><a rel="INBOX">Inbox <span class="unreadcount">2</span></a></li></ul>
+    <table id="messagelist"><tbody></tbody></table>`;
+  fetchMock.mockReset().mockImplementation(async (input) => {
+    const uid = new URL(String(input)).searchParams.get('_uid');
+    return mail('Shared subject', `Message ${uid}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  scanner = createListScanner()!;
+});
+
+afterEach(() => {
+  scanner.setEnabled(false);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('unread pre-scan', () => {
+  it('scans only the eligible unread rows, keeps status passive and reuses completed results after rerender or read-state changes', async () => {
+    const first = row('1', 'Shared subject');
+    const second = row('2', 'Shared subject', 'message unread selected');
+    tbody().append(first, second, row('3', 'Read', 'message'), row('99', 'Thread', 'message unreadchildren'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(2));
+    expect(requested().map((url) => url.searchParams.get('_uid'))).toEqual(['1', '2']);
+    expect(scanner.status()).toMatchObject({ total: 2, errors: 0, pending: 0, mailboxLabel: 'Inbox' });
+    expect(tbody().querySelectorAll(BADGE)).toHaveLength(2);
+    expect(second.classList.contains('selected')).toBe(true);
+    expect(ids()[0]).not.toBe(ids()[1]);
+    const [firstId, secondId] = ids();
+    expect(ids()).toEqual([firstId, secondId]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const previewOne = await scanner.preview(firstId!);
+    const previewTwo = await scanner.preview(secondId!);
+    expect(previewOne).toMatchObject({ ok: true, preview: { text: 'Message 1' } });
+    expect(previewTwo).toMatchObject({ ok: true, preview: { text: 'Message 2' } });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    second.classList.remove('unread');
+    expect(scanner.status()?.total).toBe(1);
+    expect(second.querySelector(BADGE)).toBeNull();
+    expect(await scanner.preview(secondId!)).toEqual({ ok: false, error: 'stale' });
+    second.classList.add('unread');
+    expect(scanner.status()?.scanned).toBe(2);
+    expect(ids()[1]).not.toBe(secondId);
+
+    const replacement = row('1', 'Shared subject');
+    first.replaceWith(replacement);
+    await vi.waitFor(() => expect(replacement.querySelector(BADGE)).not.toBeNull(), { timeout: 1500 });
+    expect(await scanner.preview(firstId!)).toEqual({ ok: false, error: 'stale' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    tbody().append(row('4', 'Shared subject'));
+    // Polling immediately after insertion may drain the observer records.
+    expect(scanner.status()?.pending).toBe(1);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(3), { timeout: 1500 });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('reports an unrecognized list and skips hidden children, summaries and invalid UIDs', () => {
+    tbody().append(row('1', 'Unknown', 'unread'));
+    scanner.setEnabled(true);
+    expect(scanner.status()).toMatchObject({ unreadUnknown: true, total: 0 });
+    const child = row('2', 'Hidden child');
+    child.style.display = 'none';
+    tbody().replaceChildren(
+      child,
+      row('3', 'Thread', 'message unroot'),
+      row('4-OtherFolder', 'Another folder'),
+      row('4294967296', 'Invalid UID'),
+    );
+    expect(scanner.status()).toMatchObject({ unreadUnknown: false, total: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('bounds and cancels the source read and lists partial results', async () => {
+    const cap = 256 * 1024;
+    const bytes = new TextEncoder().encode(
+      'From: student@example.test\r\nSubject: Shared subject\r\n\r\n' + 'x'.repeat(cap + 5),
+    );
+    const cancel = vi.fn();
+    fetchMock.mockImplementation(async () => new Response(new ReadableStream({
+      start(controller) { controller.enqueue(bytes); },
+      cancel,
+    })));
+    tbody().append(row('1', 'Shared subject'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()).toMatchObject({ scanned: 1, partial: 1 }));
+    expect(scanner.status()?.previews[0]?.partial).toBe(true);
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, preview: { partial: true, truncated: true } });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual({
+      mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    });
+    expect(requested().every((url) => url.searchParams.get('_action') === 'viewsource'
+      && url.searchParams.get('_token') === token)).toBe(true);
+  });
+
+  it('reports fetch and subject mismatch as errors and retries in a new row lifetime', async () => {
+    const rowOne = row('1', 'Shared subject');
+    const rowTwo = row('2', 'Shared subject');
+    tbody().append(rowOne, rowTwo);
+    fetchMock.mockResolvedValueOnce(new Response('<html>synthetic login</html>', { headers: { 'Content-Type': 'text/html' } }))
+      .mockResolvedValueOnce(mail('Unrelated', 'Other mail'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()).toMatchObject({ errors: 2, scanned: 0, pending: 0, previews: [] }));
+    expect(rowOne.querySelector<HTMLElement>(BADGE)?.dataset.state).toBe('error');
+    rowOne.replaceWith(row('1', 'Shared subject'));
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(1), { timeout: 1500 });
+    expect(scanner.status()?.errors).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('explicit preview', () => {
+  it('coalesces simultaneous reads and rejects expired sessions, unknown IDs and mismatched source', async () => {
+    tbody().append(row('1', 'Shared subject'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(ids()).toHaveLength(1));
+    const [id] = ids();
+    expect(await scanner.preview('unknown-id')).toEqual({ ok: false, error: 'stale' });
+    const held = deferredResponse();
+    fetchMock.mockReturnValueOnce(held.promise);
+    const one = scanner.preview(id!);
+    const two = scanner.preview(id!);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    held.finish(mail('Shared subject', 'Synthetic excerpt'));
+    expect(await one).toMatchObject({ ok: true, preview: { text: 'Synthetic excerpt' } });
+    expect(await one).toEqual(await two);
+    expect(JSON.stringify(await one)).not.toMatch(/recipient@example|synthetic-token/);
+
+    fetchMock.mockResolvedValueOnce(new Response('<html>Sign in again</html>'));
+    expect(await scanner.preview(id!)).toEqual({ ok: false, error: 'failed' });
+    fetchMock.mockResolvedValueOnce(mail('Shared subject from another row', 'Different body'));
+    expect(await scanner.preview(id!)).toEqual({ ok: false, error: 'stale' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('expires a preview during a folder change even when the new folder has the same UID and subject', async () => {
+    const oldRow = row('7', 'Shared subject');
+    const link = document.createElement('a');
+    link.href = '?_task=mail&_action=show&_uid=7&_mbox=INBOX';
+    link.textContent = 'Shared subject';
+    oldRow.cells[0]!.replaceChildren(link);
+    tbody().append(oldRow);
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(ids()).toHaveLength(1));
+    const [oldId] = ids();
+    const held = deferredResponse();
+    fetchMock.mockReturnValueOnce(held.promise);
+    const preview = scanner.preview(oldId!);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    folder().setAttribute('rel', 'Archive');
+    expect(await preview).toEqual({ ok: false, error: 'stale' });
+    expect(scanner.status()?.total).toBe(0);
+    tbody().replaceChildren(row('7', 'Shared subject'));
+    await vi.waitFor(() => expect(ids()).toHaveLength(1), { timeout: 1500 });
+    const [newId] = ids();
+    expect(newId).not.toBe(oldId);
+    expect(requested().map((url) => url.searchParams.get('_mbox'))).toEqual(['INBOX', 'INBOX', 'Archive']);
+    held.finish(mail('Shared subject', 'Old folder confidential'));
+    expect(await scanner.preview(oldId!)).toEqual({ ok: false, error: 'stale' });
+    expect(await scanner.preview(newId!)).toMatchObject({ ok: true, preview: { text: 'Message 7' } });
+  });
+
+  it('invalidates the ID on a page change and on a transient read-state change', async () => {
+    const visible = row('1', 'Shared subject');
+    tbody().append(visible);
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(ids()).toHaveLength(1));
+    const [original] = ids();
+    history.replaceState({}, '', '?_task=mail&_page=2');
+    expect(await scanner.preview(original!)).toEqual({ ok: false, error: 'stale' });
+
+    const [onSecondPage] = ids();
+    visible.classList.remove('unread');
+    visible.classList.add('unread');
+    expect(await scanner.preview(onSecondPage!)).toEqual({ ok: false, error: 'stale' });
+    expect(ids()[0]).not.toBe(onSecondPage);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops queued work on disable and ignores pre-disable scans after rapid re-enable', async () => {
+    tbody().append(row('1', 'Shared subject'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(ids()).toHaveLength(1));
+    const [id] = ids();
+    const heldTwo = deferredResponse();
+    const heldThree = deferredResponse();
+    fetchMock.mockReturnValueOnce(heldTwo.promise).mockReturnValueOnce(heldThree.promise);
+    tbody().append(row('2', 'Shared subject'), row('3', 'Shared subject'));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3), { timeout: 1500 });
+    const queued = scanner.preview(id!);
+    scanner.setEnabled(false);
+    expect(await queued).toEqual({ ok: false, error: 'stale' });
+    expect(await scanner.preview(id!)).toEqual({ ok: false, error: 'unavailable' });
+    expect(tbody().querySelectorAll(BADGE)).toHaveLength(0);
+
+    scanner.setEnabled(true);
+    heldTwo.finish(mail('Unrelated', 'A stale error'));
+    heldThree.finish(mail('Unrelated', 'A stale error'));
+    await vi.waitFor(() => expect(scanner.status()).toMatchObject({ scanned: 3, errors: 0 }));
+    expect(requested().map((url) => url.searchParams.get('_uid'))).toEqual(['1', '2', '3', '2', '3']);
+    expect(await scanner.preview(id!)).toEqual({ ok: false, error: 'stale' });
+  });
+});

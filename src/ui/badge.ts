@@ -47,12 +47,13 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   }
 
   const v = state.verdict;
-  b.className = `b ${v.level}`;
-  b.textContent = String(v.score);
+  const incomplete = state.partial && v.level === 'safe';
+  b.className = 'b ' + (incomplete ? 'pending' : v.level);
+  b.textContent = String(v.score) + (state.partial ? '*' : '');
   host.title = [
-    `NTU Mail Scanner：${v.score}/10 ${LEVEL_TEXT[v.level]}`,
+    `NTU Mail Scanner：${v.score}/10 ${incomplete ? '部分結果' : LEVEL_TEXT[v.level]}`,
     ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
     ...v.signals.slice(0, 3).map((s) => `• ${s.title}`),
-    ...(state.partial ? ['（只讀了信件開頭，點開信件可看完整結果）'] : []),
+    ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),
   ].join('\n');
 }

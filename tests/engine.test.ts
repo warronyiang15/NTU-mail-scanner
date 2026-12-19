@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { analyzeEml, analyzeMail } from '../src/core/engine';
+import { analyzeEml, analyzeMail, analyzeMailDetailed } from '../src/core/engine';
 import { createMail } from '../src/core/parse/mail';
 import type { Check } from '../src/core/types';
 import { loadFixture, TEST_CONFIG } from './helpers';
@@ -30,6 +30,9 @@ describe('analyzeMail', () => {
     };
     const ok: Check = () => [{ id: 'content.t', category: 'content', points: 3, title: 't' }];
     const v = analyzeMail(createMail(), TEST_CONFIG, [broken, ok]);
+    const result = analyzeMailDetailed(createMail(), TEST_CONFIG, [broken, ok]);
+    expect(result.coverage).toEqual(['dom-only', 'check-error']);
+    expect(result.verdict).toEqual(v);
     expect(v.score).toBe(3);
     expect(v.authChecked).toBe(false);
   });

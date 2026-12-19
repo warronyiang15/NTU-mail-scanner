@@ -31,6 +31,24 @@ describe('summarizeList', () => {
     expect(summarizeList(entries, true, '').top.map((t) => t.subject)).toEqual(['m9', 'm7', 'm6', 'm5', 'm4']);
   });
 
+  it('includes low-score and partial previews independently of ranking', () => {
+    const entry = done(0, 'safe', 'Synthetic subject');
+    if (entry.state.kind !== 'done') throw new Error('completed fixture expected');
+    entry.state.partial = true;
+    const status = summarizeList([{ ...entry, previewId: 'one' }, { ...entry, previewId: 'two' }], true, '');
+    expect(status.partial).toBe(2);
+    expect(status.top).toEqual([]);
+    expect(status.previews).toEqual([
+      { id: 'one', subject: 'Synthetic subject', level: 'safe', partial: true },
+      { id: 'two', subject: 'Synthetic subject', level: 'safe', partial: true },
+    ]);
+  });
+
+  it('reports empty and unrecognized lists independently', () => {
+    expect(summarizeList([], true, '')).toMatchObject({ unreadUnknown: false, total: 0, previews: [] });
+    expect(summarizeList([], true, '', true)).toMatchObject({ unreadUnknown: true, total: 0, previews: [] });
+  });
+
   it('does not count unscanned mails as pending when list scanning is off', () => {
     expect(summarizeList([undefined, undefined], false, '').pending).toBe(0);
   });

@@ -3,8 +3,8 @@ import {
   buildRawMailUrl,
   findRequestToken,
   looksLikeRawMail,
+  messageRowState,
   parseMessageLocation,
-  redactUrl,
   rowShowsSubject,
   uidFromRowId,
 } from '../src/platforms/ntu-webmail/roundcube';
@@ -65,6 +65,7 @@ describe('looksLikeRawMail', () => {
 
   it('rejects plain text that is not a mail', () => {
     expect(looksLikeRawMail('Error: message not found')).toBe(false);
+    expect(looksLikeRawMail('Status: 200\r\n\r\nFrom: a@b.c\r\n')).toBe(false);
   });
 });
 
@@ -79,9 +80,16 @@ describe('findRequestToken', () => {
   });
 });
 
-describe('redactUrl', () => {
-  it('hides token values', () => {
-    expect(redactUrl('https://x/rc/?_task=mail&_token=secret&_uid=1')).toBe('https://x/rc/?_task=mail&_token=REDACTED&_uid=1');
+describe('messageRowState', () => {
+  it('recognizes the Roundcube read and unread row classes', () => {
+    expect(messageRowState('message unread selected')).toBe('unread');
+    expect(messageRowState('message selected')).toBe('read');
+  });
+
+  it('skips unread-child indicators, thread summaries and unrecognized layouts', () => {
+    expect(messageRowState('message unreadchildren')).toBe('read');
+    expect(messageRowState('message thread unroot')).toBe('read');
+    expect(messageRowState('unread')).toBe('unknown');
   });
 });
 

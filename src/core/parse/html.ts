@@ -1,61 +1,138 @@
-import type { Link } from '../types';
+import { Parser } from 'htmlparser2';
+import type { Link, ParsedMail } from '../types';
 import { hostOf } from '../util/domain';
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-};
-
-export function decodeEntities(s: string): string {
-  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
-    if (body[0] === '#') {
-      const code = body[1]?.toLowerCase() === 'x' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
-    }
-    return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
-  });
-}
-
-/** Roughly convert HTML to plain text (no DOM needed, so it also works in Node tests). */
-export function htmlToText(html: string): string {
-  const text = html
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ');
-  return decodeEntities(text)
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\s*\n\s*/g, '\n')
-    .trim();
-}
-
-const A_TAG = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
+const BLOCKS = new Set(['p', 'div', 'br', 'li', 'tr', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const OMIT = new Set(['head', 'script', 'style', 'template', 'title', 'noscript']);
 const BARE_URL = /https?:\/\/[^\s<>"'）」』，。]+/gi;
 
-/**
- * Find every link in the HTML and plain-text bodies.
- * TODO(wzwr): this is a simple regex version; it can be improved later (e.g. <area>, form actions).
- */
-export function extractLinks(html: string | null, text: string): Link[] {
+interface HtmlInfo {
+  text: string;
+  /** Visible text outside anchors. A URL in a deceptive label isn't another destination. */
+  unlinkedText: string;
+  anchors: Link[];
+  active: boolean;
+  limited: boolean;
+}
+
+// Extra transient information from parseEml. Existing checks and DOM mail keep the ParsedMail contract.
+export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo };
+
+function webLink(href: string, text: string): Link {
+  return { href, text, host: hostOf(href.startsWith('//') ? 'https:' + href : href) };
+}
+
+/** Extract inert text and link metadata in a single pass. Never construct a browser document. */
+export function inspectHtml(html: string): HtmlInfo {
+  const parts: string[] = [];
+  const unlinked: string[] = [];
+  const anchors: Link[] = [];
+  let anchor: Link | undefined;
+  let depth = 0;
+  let hiddenAt = 0;
+  let active = false;
+  let limited = false;
+
+  const parser = new Parser({
+    onopentag(tag, attrs) {
+      if (++depth > 128) {
+        limited = true;
+        parser.pause();
+        return;
+      }
+      if (tag === 'script' || Object.entries(attrs).some(([name, value]) =>
+        /^on[a-z]+$/.test(name) ||
+        (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) &&
+          /^javascript:/i.test(value.replace(/[\t\n\r]/g, '').trimStart())),
+      )) active = true;
+
+      if (hiddenAt) return;
+      if (OMIT.has(tag) || Object.hasOwn(attrs, 'hidden') ||
+          /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '')) {
+        hiddenAt = depth;
+        return;
+      }
+      if (BLOCKS.has(tag)) {
+        parts.push('\n');
+        unlinked.push('\n');
+      }
+      const href = attrs.href?.trim();
+      if ((tag === 'a' || tag === 'area') && href) {
+        unlinked.push(' ');
+        if (href.length > 4096 || anchors.length >= 512) {
+          limited = true;
+          return;
+        }
+        const link = webLink(href, '');
+        anchors.push(link);
+        if (tag === 'a') anchor = link;
+      }
+    },
+    ontext(text) {
+      if (hiddenAt) return;
+      parts.push(text);
+      if (anchor) anchor.text += text;
+      else unlinked.push(text);
+    },
+    onclosetag(tag) {
+      if (!hiddenAt && BLOCKS.has(tag)) {
+        parts.push('\n');
+        unlinked.push('\n');
+      }
+      if (tag === 'a' && anchor) {
+        anchor.text = anchor.text.trim();
+        anchor = undefined;
+      }
+      if (hiddenAt === depth) hiddenAt = 0;
+      depth--;
+    },
+  });
+  // Bound decoded input even when the full-message view fetched a larger source.
+  const budget = 256 * 1024;
+  if (html.length > budget / 3) {
+    const prefix = new Uint8Array(budget);
+    const { read } = new TextEncoder().encodeInto(html, prefix);
+    if (read < html.length) {
+      limited = true;
+      html = html.slice(0, read);
+    }
+  }
+  parser.end(html);
+  const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
+  return { text, unlinkedText: unlinked.join(''), anchors, active, limited };
+}
+
+/** Decode a text fragment without interpreting literal angle brackets as markup. */
+export function decodeEntities(s: string): string {
+  const parts: string[] = [];
+  new Parser({ ontext: text => parts.push(text) }).end(s.replaceAll('<', '&lt;'));
+  return parts.join('');
+}
+
+export function htmlToText(html: string): string {
+  return inspectHtml(html).text;
+}
+
+export function mergeLinks(anchors: Link[], text: string): Link[] {
   const links: Link[] = [];
   const seen = new Set<string>();
   const seenHref = new Set<string>();
-  const add = (href: string, label: string) => {
-    const key = href + '\u0000' + label;
-    if (!href || seen.has(key)) return;
+  for (const link of anchors) {
+    const key = link.href + '\u0000' + link.text;
+    if (seen.has(key)) continue;
     seen.add(key);
-    seenHref.add(href);
-    links.push({ href, text: label, host: hostOf(href) });
-  };
-
-  if (html) {
-    for (const m of html.matchAll(A_TAG)) {
-      const href = decodeEntities((m[1] ?? m[2] ?? m[3] ?? '').trim());
-      add(href, htmlToText(m[4] ?? ''));
+    seenHref.add(link.href);
+    links.push(link);
+  }
+  for (const [url] of text.matchAll(BARE_URL)) {
+    if (!seenHref.has(url)) {
+      links.push(webLink(url, url));
+      seenHref.add(url);
     }
   }
-  // Bare URLs in plain text: skip any that already appeared as an <a> href
-  for (const m of text.matchAll(BARE_URL)) {
-    if (!seenHref.has(m[0])) add(m[0], m[0]);
-  }
   return links;
+}
+
+export function extractLinks(html: string | null, text: string): Link[] {
+  return mergeLinks(html ? inspectHtml(html).anchors : [], text);
 }
