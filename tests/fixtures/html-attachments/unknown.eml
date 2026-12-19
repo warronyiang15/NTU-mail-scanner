@@ -1,0 +1,21 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: HTML attachment unknown
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="training"
+
+--training
+Content-Type: text/plain; charset=utf-8
+
+Synthetic attachment inspection example.
+--training
+Content-Type: application/xhtml+xml; charset=x-unknown
+Content-Disposition: attachment; filename="notes.xhtml"
+Content-Transfer-Encoding: 7bit
+
+<!doctype html>
+<html><head><title>Fixture only</title></head>
+<body>
+<p>Unsupported text encoding example.</p>
+</body></html>
+--training--

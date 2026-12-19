@@ -3,7 +3,7 @@ export const MAX_ATTACHMENT_SAMPLE_BYTES = 512 * 1024;
 export const MAX_FILE_SAMPLE_BYTES = 4 * 1024;
 
 export type FileType = 'pdf' | 'png' | 'jpeg' | 'gif' | 'zip' | 'pe';
-export type AttachmentCoverage = 'analysis-limit' | 'unavailable-bytes' | 'archive-incomplete';
+export type AttachmentCoverage = 'analysis-limit' | 'unavailable-bytes' | 'archive-incomplete' | 'html-unsupported';
 
 export const FILE_TYPE_LABELS: Readonly<Record<FileType, string>> = {
   pdf: 'PDF',

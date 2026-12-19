@@ -1,5 +1,6 @@
 import type { Attachment, Check, Signal } from '../types';
 import type { MailWithHtml } from '../parse/html';
+import { declaredCharset } from '../parse/mime-alternatives';
 import {
   getAttachmentExtension, getAttachmentMime, MAX_ATTACHMENT_MIME_LENGTH, type AttachmentExtension,
 } from '../util/attachment-catalog';
@@ -8,8 +9,11 @@ import {
 } from '../util/file-type';
 import { parseAttachmentFilename, type AttachmentFilename } from '../util/filename';
 import { inspectZip, MAX_ARCHIVE_MEMBERS, MAX_ARCHIVE_METADATA_BYTES } from '../util/archive';
+import { inspectHtmlAttachment, MAX_HTML_ATTACHMENT_BYTES } from '../util/html-attachment';
 
 type ZipResult = ReturnType<typeof inspectZip>;
+type HtmlStatus = ReturnType<typeof inspectHtmlAttachment>['status'];
+type FileWithCharset = Attachment & { charset?: string };
 type AttachmentSignal = Signal & { member?: boolean };
 type AddFinding = (signal: AttachmentSignal | undefined) => void;
 
@@ -36,6 +40,7 @@ interface AttachmentInspection {
     signals: AttachmentSignal[];
     embeddedContentUninspected: boolean;
     archive?: ArchiveSummary;
+    htmlStatus?: HtmlStatus;
   }[];
 }
 
@@ -115,6 +120,24 @@ function checkMembers(
   return summary;
 }
 
+function sampleHtml(
+  file: FileWithCharset, declared: boolean, signature: ReturnType<typeof detectFileType>,
+  remainingBytes: number, sourceCapped: boolean,
+) {
+  if (!declared && (!file.content || signature.family || signature.archiveHint)) return;
+  // Reuse the signature prefix and charge only the additional bytes in the HTML sample.
+  const limit = Math.min(MAX_HTML_ATTACHMENT_BYTES, signature.sampledBytes + remainingBytes);
+  const sample = file.content?.subarray(0, limit) ?? null;
+  const charset = file.charset ?? declaredCharset(file.mimeType);
+  const result = inspectHtmlAttachment(sample, declared, charset);
+  if (!result.candidate) return;
+  const extraBytes = Math.max(0, (sample?.length ?? 0) - signature.sampledBytes);
+  let status = result.status;
+  if (file.content && file.content.length > limit) status = 'limit';
+  else if (status === 'complete' && (sourceCapped || !sample || sample.length < file.size)) status = 'incomplete';
+  return { status, extraBytes, suspicious: result.suspicious };
+}
+
 function archiveKind(
   extension: AttachmentExtension | undefined, mime: AttachmentExtension | undefined,
   signature: ReturnType<typeof detectFileType>,
@@ -127,7 +150,7 @@ function archiveKind(
   return extension?.group === 'archive' || mime?.group === 'archive' ? 'unsupported' : null;
 }
 
-export function inspectAttachments(attachments: readonly Attachment[], sourceCapped = false): AttachmentInspection {
+export function inspectAttachments(attachments: readonly FileWithCharset[], sourceCapped = false): AttachmentInspection {
   const findings = new Map<string, Signal>();
   const coverage = new Set<AttachmentCoverage>();
   const items: AttachmentInspection['items'] = [];
@@ -141,7 +164,7 @@ export function inspectAttachments(attachments: readonly Attachment[], sourceCap
     return signature;
   });
   let membersLeft = MAX_ARCHIVE_MEMBERS;
-  let metadataLeft = Math.min(MAX_ARCHIVE_METADATA_BYTES, remainingBytes);
+  let metadataLeft = MAX_ARCHIVE_METADATA_BYTES;
 
   for (const [index, attachment] of files.entries()) {
     const filename = parseAttachmentFilename(attachment.filename);
@@ -162,6 +185,20 @@ export function inspectAttachments(attachments: readonly Attachment[], sourceCap
 
     checkName(filename, extension, add);
     if (mime) add(typeFinding(mime.type, 'mime', name, suffix));
+
+    const declared = extension?.rule === 'html' || mime?.type.rule === 'html';
+    const html = sampleHtml(attachment, declared, signature, remainingBytes, sourceCapped);
+    const htmlStatus = html?.status;
+    if (html) {
+      remainingBytes -= html.extraBytes;
+      if (!declared) add(finding('html', 3, '附件內容符合 HTML 或 XHTML 文件格式', name, suffix));
+      if (html.suspicious) {
+        add(finding('html-smuggling', 3, 'HTML 附件含有產生及下載檔案的程式碼跡象', name, suffix));
+      }
+      if (htmlStatus === 'limit') coverage.add('analysis-limit');
+      if (htmlStatus === 'unsupported') coverage.add('html-unsupported');
+      if (htmlStatus === 'incomplete') coverage.add('unavailable-bytes');
+    }
 
     const { family } = signature;
     if (family === 'pe') {
@@ -184,9 +221,10 @@ export function inspectAttachments(attachments: readonly Attachment[], sourceCap
       if (kind === 'unsupported' || sourceCapped || !content?.length || content.length !== size) {
         archive = { status: kind === 'unsupported' ? 'unsupported' : 'incomplete', checked: 0, findings: [], nested: false };
       } else {
-        const zip = inspectZip(content, membersLeft, metadataLeft);
+        const zip = inspectZip(content, membersLeft, Math.min(metadataLeft, remainingBytes));
         membersLeft -= zip.inspectedCount;
         metadataLeft -= zip.sampledBytes;
+        remainingBytes -= zip.sampledBytes;
         archive = checkMembers(zip, name, index, add, coverage);
       }
       if (archive.status === 'limit') coverage.add('analysis-limit');
@@ -203,6 +241,7 @@ export function inspectAttachments(attachments: readonly Attachment[], sourceCap
       nameTruncated: filename.displayTruncated,
       signals: [...fileFindings.values()],
       ...(archive ? { archive } : {}),
+      ...(htmlStatus ? { htmlStatus } : {}),
       embeddedContentUninspected: !!archive || family === 'zip' || !!extension?.embedded || !!mime?.type.embedded,
     });
   }

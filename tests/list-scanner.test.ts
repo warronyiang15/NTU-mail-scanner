@@ -66,6 +66,26 @@ afterEach(() => {
 });
 
 describe('unread pre-scan', () => {
+  it('reports HTML indicators on the correct unread attachment without exposing or loading its contents', async () => {
+    const source = loadFixture('html-attachments/indicators.eml');
+    fetchMock.mockImplementation(async () => new Response(new Uint8Array(source)));
+    const entry = row('1', 'HTML attachment indicators');
+    tbody().append(entry);
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.top[0]?.score).toBe(6));
+    expect(entry.querySelector<HTMLElement>(BADGE)?.title).toContain('產生及下載檔案');
+    const response = await scanner.preview(ids()[0]!);
+    expect(response).toMatchObject({
+      ok: true, warnings: [], preview: {
+        filenames: ['example.html'], hosts: [], partial: false,
+        attachmentNotes: [expect.arrayContaining([expect.stringContaining('產生及下載檔案')])],
+      },
+    });
+    expect(JSON.stringify([response, scanner.status()])).not.toMatch(/new Blob|Fixture only|#fixture|<script/);
+    expect(entry.classList.contains('unread')).toBe(true);
+    expect(requested().map(url => url.searchParams.get('_action'))).toEqual(['viewsource', 'viewsource']);
+  });
+
   it('refreshes badges and expires old previews when either rule category changes', async () => {
     const source = new TextDecoder().decode(loadFixture('attachments/multiple-suffix.eml'));
     fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));

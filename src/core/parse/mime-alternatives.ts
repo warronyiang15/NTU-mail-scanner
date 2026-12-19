@@ -24,6 +24,7 @@ type Part = {
   params: Map<string, string>;
   encoding: string;
   inline: boolean;
+  attachment: boolean;
   body: number;
 };
 
@@ -109,6 +110,7 @@ function readPart(source: string, { start, end }: Span): Part | undefined {
     params: type.params,
     encoding: (trim('content-transfer-encoding') ?? '8bit').toLowerCase(),
     inline: disposition.value === 'inline' && !named,
+    attachment: disposition.value === 'attachment',
     body,
   };
 }
@@ -179,15 +181,31 @@ function supportedText(source: string, part: Part, end: number): boolean {
   }
 }
 
-export async function readMimeAlternatives(
-  raw: RawEmail, email: Pick<Email, 'headers' | 'text' | 'html'>, sourceCapped: boolean,
-): Promise<MimeAlternatives | undefined> {
+export function declaredCharset(contentType: string) {
+  if (contentType.length > MAX_HEADERS || !contentType.includes(';')) return;
+  return parseStructured(contentType.trim())?.params.get('charset');
+}
+
+interface MimeStructure {
+  alternatives?: MimeAlternatives;
+  charsets: (string | undefined)[];
+}
+
+export async function readMimeStructure(raw: RawEmail, email: Email, sourceCapped: boolean): Promise<MimeStructure> {
   const types = email.headers.filter(header => header.key === 'content-type').map(header => header.value);
-  if (!types.some(type => MULTIPART_HEADER.test(type))) return;
-  let expected = types.some(type => ALTERNATIVE_HEADER.test(type));
+  const result: MimeStructure = { charsets: [] };
+  if (!types.some(type => MULTIPART_HEADER.test(type))) {
+    if (types.length === 1 && email.attachments.length === 1 && types[0]!.length <= MAX_HEADERS) {
+      const type = parseStructured(types[0]!.trim());
+      if (type?.value === email.attachments[0]!.mimeType) result.charsets.push(type.params.get('charset'));
+    }
+    return result;
+  }
+  if (types.some(type => ALTERNATIVE_HEADER.test(type))) result.alternatives = 'unavailable';
+  const attachments: Part[] = [];
   try {
     const input = await sourcePrefix(raw);
-    if (!input) return expected ? 'unavailable' : undefined;
+    if (!input) return result;
     const { bytes, clipped } = input;
     // A single-byte view retains the byte offsets needed for PostalMime's isolated parse.
     const source = new TextDecoder('windows-1252').decode(bytes);
@@ -195,10 +213,11 @@ export async function readMimeAlternatives(
     let groups = 0;
     let count = 0;
     function walk(part: Part, span: Span, path: string[], eligible: boolean): boolean {
+      if (part.attachment && !MULTIPART.test(part.type)) attachments.push(part);
       if (!part.inline || !MULTIPART.test(part.type)) return true;
       const alternative = part.type === 'multipart/alternative';
       if (alternative) {
-        expected = true;
+        result.alternatives = 'unavailable';
         groups++;
       }
       const boundary = part.params.get('boundary');
@@ -227,20 +246,30 @@ export async function readMimeAlternatives(
 
     const span = { start: 0, end: source.length };
     const root = readPart(source, span);
-    if (root && !root.inline) return;
+    if (root && !root.inline) return result;
     const complete = root && walk(root, span, [], true);
-    if (!expected) return;
-    if (!complete || !candidate || groups !== 1 || clipped || sourceCapped) return 'unavailable';
+    // PostalMime drops MIME parameters. Only align explicit attachments when their types match in order.
+    if (attachments.length && email.attachments.length <= MAX_PARTS) {
+      let index = 0;
+      const charsets = email.attachments.map(file => {
+        if (file.disposition !== 'attachment') return;
+        const part = attachments[index++];
+        return part?.type === file.mimeType ? part.params.get('charset') : undefined;
+      });
+      if (index === attachments.length) result.charsets = charsets;
+    }
+    if (!complete || !candidate || groups !== 1 || clipped || sourceCapped) return result;
 
     // This range contains only the two verified siblings. PostalMime can supply each directly.
     const decoded = candidate.start === 0 ? email : await PostalMime.parse(bytes.subarray(candidate.start, candidate.end), {
       maxPartCount: 3, maxNestingDepth: 1, maxHeadersSize: MAX_HEADERS * 3,
     });
     if (!decoded.text?.trim() || !decoded.html?.trim() || /[\u0000\ufffd]/.test(decoded.text) || /[\u0000\ufffd]/.test(decoded.html)) {
-      return 'unavailable';
+      return result;
     }
-    return { plain: decoded.text, html: decoded.html };
+    result.alternatives = { plain: decoded.text, html: decoded.html };
+    return result;
   } catch {
-    return expected ? 'unavailable' : undefined;
+    return result;
   }
 }

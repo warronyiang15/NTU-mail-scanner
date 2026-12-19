@@ -3,7 +3,7 @@ import type { Address, Attachment, Config } from '../types';
 import { pickTrustedAuthResults } from './auth-results';
 import { inspectHtml, mergeLinks, type MailWithHtml } from './html';
 import { toAddress } from './mail';
-import { readMimeAlternatives } from './mime-alternatives';
+import { readMimeStructure } from './mime-alternatives';
 
 function flatten(list: PMAddress[] | PMAddress | undefined): Address[] {
   if (!list) return [];
@@ -23,18 +23,20 @@ export async function parseEml(
   raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>, { sourceCapped = false } = {},
 ): Promise<MailWithHtml> {
   const email = await PostalMime.parse(raw);
-  const alternatives = await readMimeAlternatives(raw, email, sourceCapped);
+  const { alternatives, charsets } = await readMimeStructure(raw, email, sourceCapped);
 
   const headers = email.headers.map((h) => ({ key: h.key, value: h.value }));
   const html = email.html ?? null;
   const htmlInfo = html ? inspectHtml(html) : undefined;
   const text = email.text?.trim() ? email.text : htmlInfo?.text ?? '';
 
-  const attachments: Attachment[] = email.attachments.map((a) => {
+  const attachments: Attachment[] = email.attachments.map((a, index) => {
     const content = toBytes(a.content);
+    const charset = charsets[index];
     return {
       filename: a.filename ?? '',
       mimeType: a.mimeType.toLowerCase(),
+      ...(charset !== undefined ? { charset } : {}),
       size: content.byteLength,
       content,
     };

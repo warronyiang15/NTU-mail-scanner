@@ -63,6 +63,25 @@ it('only fetches on request, renders literal data and restores focus after two p
   expect(reader().textContent).not.toContain('outside.example');
 });
 
+it('shows HTML inspection warnings beside inert filenames in the reader and results', async () => {
+  const panel = document.createElement('div');
+  const mail = await parseEml(loadFixture('html-attachments/renamed.eml'), TEST_CONFIG);
+  const result = analyzeMailDetailed(mail);
+  renderAnalysis(panel, result);
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, false, result), warnings: [] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().textContent).toContain('handout.txt'));
+  for (const root of [reader(), panel.querySelector('.files')!]) {
+    expect(root.textContent).toContain('產生及下載檔案');
+    expect(root.textContent).not.toMatch(/new Blob|Fixture only|#fixture/);
+    expect(root.querySelector('script, a, img, iframe')).toBeNull();
+  }
+  const unknown = await parseEml(loadFixture('html-attachments/unknown.eml'), TEST_CONFIG);
+  renderAnalysis(panel, analyzeMailDetailed(unknown));
+  expect(panel.textContent).toContain('掃描不完整');
+  expect(panel.querySelector('.files')?.textContent).toContain('文字編碼');
+});
+
 it('labels conflicting MIME excerpts as inert text and keeps excerpts out of full results', async () => {
   const mail = await parseEml(loadFixture('mime/destination.eml'), TEST_CONFIG);
   const result = analyzeMailDetailed(mail);

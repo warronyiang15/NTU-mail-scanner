@@ -48,6 +48,9 @@ export function attachmentNotes(item: Analysis['attachments'][number]): string[]
   const notice = containerNotice(item);
   if (notice) notes.push(notice);
   if (item.archive?.checked) notes.push(`已核對 ${item.archive.checked} 個目錄項目`);
+  if (item.htmlStatus === 'limit') notes.push('已達 HTML 附件檢查上限，部分內容未檢查');
+  if (item.htmlStatus === 'incomplete') notes.push('無法完整檢查此 HTML 附件');
+  if (item.htmlStatus === 'unsupported') notes.push('無法解讀 HTML 附件的文字編碼');
   return notes;
 }
 
