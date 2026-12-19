@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG } from '../../core/config';
+import { displayedHost, inspectDomain } from '../../core/util/confusables';
 import { isBlockedLinkHost } from '../../core/checks/links';
 import { classifyTarget, type TargetDecision } from '../../core/util/target';
 import { showNavigationDialog, type NavigationNotice } from '../../ui/navigation-dialog';
@@ -17,10 +18,21 @@ export function readTarget(link: MessageLink) {
   return { raw, resolved, decision };
 }
 
-function noticeFor(target: TargetDecision): NavigationNotice | null {
+function noticeFor(target: TargetDecision, label: string): NavigationNotice | null {
   const { scheme, host, action } = target;
   if ((scheme === 'https' || scheme === 'http') && host && isBlockedLinkHost(host, DEFAULT_CONFIG)) {
     return { scheme, host, action: 'block', reason: '此網域已列入你的封鎖清單。' };
+  }
+  if (host && (scheme === 'https' || scheme === 'http')) {
+    const warning = inspectDomain(host, displayedHost(label));
+    if (warning === 'invalid') return { scheme, host: '', action: 'invalid', reason: '無法驗證連結的網域格式。' };
+    if (warning) {
+      const reason = warning.reference
+        ? '實際網域與另一個網域外觀相似，請仔細核對目的地。'
+        : '網域含有容易與其他字元混淆的字元，請確認目的地。';
+      return { scheme, host, action: 'confirm', reference: warning.reference,
+        reason: reason + (scheme === 'http' ? '此連線也未加密。' : '') };
+    }
   }
   if (action === 'pass') return null;
   if (action === 'confirm') {
@@ -53,14 +65,16 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
     if (!link || !body?.contains(link) || !parseMessageLocation(location.href)) return;
     const page = location.href;
     const snapshot = readTarget(link);
-    const notice = noticeFor(snapshot.decision);
+    const label = () => link.textContent || link.getAttribute('alt') || '';
+    const originalLabel = label();
+    const notice = noticeFor(snapshot.decision, originalLabel);
     if (!notice) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (dismiss) return;
 
     const changed = (records: MutationRecord[]) => records.some(record =>
-      (record.type === 'attributes' && record.target === link) ||
+      link.contains(record.target) ||
       [...record.removedNodes].some(node => node.contains(link) || node === body));
     const observer = new MutationObserver(records => {
       if (changed(records)) close();
@@ -80,13 +94,13 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
           !link.isConnected || body !== document.getElementById('messagebody') || !body.contains(link)) return;
       const current = readTarget(link);
       const target = current.decision;
-      if (current.raw !== snapshot.raw || current.resolved !== snapshot.resolved ||
-          target.action !== 'confirm' || noticeFor(target)?.action !== 'confirm') return;
+      if (current.raw !== snapshot.raw || current.resolved !== snapshot.resolved || label() !== originalLabel ||
+          !target.destination || noticeFor(target, originalLabel)?.action !== 'confirm') return;
       navigate(target.destination, target.reason === 'external-app');
     });
     dismiss = close;
     observer.observe(document, { childList: true, subtree: true });
-    observer.observe(link, { attributes: true, attributeFilter: ['href'] });
+    observer.observe(link, { attributes: true, attributeFilter: ['href', 'alt'], subtree: true, characterData: true, childList: true });
   }
 
   return {

@@ -1,6 +1,6 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
-import { checkLinks, hasLinkAnalysisLimit } from './checks/links';
+import { checkLinks, inspectLinks } from './checks/links';
 import { checkAttachments, inspectAttachments } from './checks/attachments';
 import { DEFAULT_CONFIG, DEFAULT_POLICY, type ScanPolicy } from './config';
 import { inspectHtml, type MailWithHtml } from './parse/html';
@@ -13,6 +13,7 @@ export interface Analysis {
   /** Reasons the analysis was incomplete. Never include mail contents or exceptions. */
   coverage: Array<'dom-only' | 'analysis-limit' | 'unavailable-bytes' | 'check-error'>;
   disabled: Array<'link' | 'attachment'>;
+  domains: ReturnType<typeof inspectLinks>['domains'];
   attachments: ReturnType<typeof inspectAttachments>['items'];
 }
 
@@ -28,15 +29,23 @@ export function analyzeMailDetailed(
   const disabled: Analysis['disabled'] = [];
   if (!policy.linkScan) disabled.push('link');
   if (!policy.attachmentScan) disabled.push('attachment');
+  let domains: Analysis['domains'] = [];
   let attachments: Analysis['attachments'] = [];
   if (mail.html && !mail.htmlInfo) {
     mail = { ...mail, htmlInfo: inspectHtml(mail.html) };
   }
   if (mail.source === 'dom') coverage.push('dom-only');
-  if (mail.htmlInfo?.limited || (policy.linkScan && hasLinkAnalysisLimit(mail.links))) coverage.push('analysis-limit');
+  if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
   for (const check of checks) {
-    if (check === checkLinks && !policy.linkScan) continue;
     try {
+      if (check === checkLinks) {
+        if (!policy.linkScan) continue;
+        const result = inspectLinks(mail, ctx);
+        domains = result.domains;
+        signals.push(...result.signals);
+        if (result.limited && !coverage.includes('analysis-limit')) coverage.push('analysis-limit');
+        continue;
+      }
       if (check === checkAttachments) {
         if (!policy.attachmentScan) continue;
         const result = inspectAttachments(mail.attachments);
@@ -51,7 +60,7 @@ export function analyzeMailDetailed(
       if (!coverage.includes('check-error')) coverage.push('check-error');
     }
   }
-  return { verdict: scoreSignals(signals, mail.auth !== null), coverage, disabled, attachments };
+  return { verdict: scoreSignals(signals, mail.auth !== null), coverage, disabled, attachments, domains };
 }
 
 export function scanMail(mail: MailWithHtml, policy: ScanPolicy): Analysis {

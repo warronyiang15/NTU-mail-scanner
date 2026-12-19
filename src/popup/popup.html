@@ -58,6 +58,7 @@
       #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
       #reader ul { padding-left: 18px; }
       #reader li small { display: block; color: #784500; }
+      #reader .file-suffix { display: block; color: var(--muted); font-size: 12px; }
       #reader .resources { margin: 7px 0; padding: 0; list-style: none; max-height: 186px; overflow-y: auto; }
       .resources li { padding: 5px 8px; background: white; border-radius: 4px; color: var(--muted); font-size: 12px; }
       .resources li + li { margin-top: 5px; }
@@ -123,7 +124,7 @@
           <input type="checkbox" id="opt-links" />
           <span>
             <b>連結掃描</b>
-            <small>檢查連結風險。點擊防護會在開啟 HTTP 或支援的應用程式前詢問，並封鎖不安全或未知的協定。</small>
+            <small>開啟疑似仿冒網域、HTTP 連結或外部應用程式前先詢問，並封鎖不安全或未知的協定。</small>
           </span>
         </label>
         <label class="toggle">

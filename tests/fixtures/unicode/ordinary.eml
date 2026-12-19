@@ -1,0 +1,16 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Ordinary Unicode
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="sample-boundary"
+
+--sample-boundary
+Content-Type: text/html; charset=UTF-8
+
+<a href="https://例え.test/">Example</a>
+--sample-boundary
+Content-Type: text/plain
+Content-Disposition: attachment; filename*=UTF-8''%D7%A9%D7%9C%D7%95%D7%9D.v2.txt
+
+Normal text document
+--sample-boundary--

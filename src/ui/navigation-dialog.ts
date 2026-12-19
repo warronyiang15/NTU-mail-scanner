@@ -3,6 +3,7 @@ export interface NavigationNotice {
   scheme: string;
   host: string;
   reason: string;
+  reference?: string;
 }
 
 const STYLE = `
@@ -37,8 +38,9 @@ export function showNavigationDialog(notice: NavigationNotice, respond: (approve
   brand.textContent = 'NTU Mail Scanner';
   const title = document.createElement('h2');
   title.id = 'title';
-  const app = notice.action === 'confirm' && notice.scheme !== 'http';
-  title.textContent = notice.action !== 'confirm' ? '已封鎖連結' : app ? '要開啟外部應用程式嗎？' : '要前往未加密的網站嗎？';
+  const app = notice.action === 'confirm' && !['http', 'https'].includes(notice.scheme);
+  title.textContent = notice.action !== 'confirm' ? '已封鎖連結' : app ? '要開啟外部應用程式嗎？'
+    : notice.scheme === 'https' || notice.reference ? '要前往這個網域嗎？' : '要前往未加密的網站嗎？';
   const target = document.createElement('div');
   target.id = 'target';
   target.className = 'target';
@@ -47,6 +49,11 @@ export function showNavigationDialog(notice: NavigationNotice, respond: (approve
   const domain = document.createElement('bdi');
   domain.textContent = notice.host;
   target.append(scheme, domain);
+  if (notice.reference) {
+    const reference = document.createElement('bdi');
+    reference.textContent = notice.reference;
+    target.append(document.createElement('br'), '外觀相似的網域　', reference);
+  }
   const reason = document.createElement('p');
   reason.id = 'reason';
   reason.textContent = notice.reason;

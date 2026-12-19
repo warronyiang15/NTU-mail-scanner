@@ -88,7 +88,7 @@ export function inspectHtml(html: string): HtmlInfo {
           limited = true;
           return;
         }
-        const link = webLink(href, '');
+        const link = webLink(href, tag === 'area' ? attrs.alt ?? '' : '');
         anchors.push(link);
         if (tag === 'a') anchor = link;
       }

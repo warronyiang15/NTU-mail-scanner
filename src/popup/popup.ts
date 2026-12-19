@@ -1,5 +1,4 @@
 import { bindPreviews } from './preview';
-import { scanMail } from '../core/engine';
 import { DEFAULT_CONFIG, samePolicy } from '../core/config';
 import { parseEml } from '../core/parse/mime';
 import type { Level } from '../core/types';
@@ -156,7 +155,7 @@ function applySettings(next: Settings) {
   settings = next;
   for (const key of Object.keys(toggles) as Array<keyof Settings>) toggles[key].checked = next[key];
   if (changed || !next.listScan) updatePreviews(undefined, null);
-  if (changed && manualMail) renderAnalysis(resultRoot, scanMail(manualMail, settings));
+  if (changed) refreshManual?.();
 }
 
 async function initSettings(): Promise<void> {
@@ -182,12 +181,12 @@ const fileInput = $<HTMLInputElement>('#file');
 const rawInput = $<HTMLTextAreaElement>('#raw');
 const errorEl = $('#error');
 const resultRoot = createPanelRoot($('#result'));
-let manualMail: Awaited<ReturnType<typeof parseEml>> | undefined;
+let refreshManual: (() => void) | undefined;
 let generation = 0;
 
 function clearManual() {
   generation++;
-  manualMail = undefined;
+  refreshManual = undefined;
   resultRoot.querySelector('.panel')?.remove();
   errorEl.textContent = '';
 }
@@ -201,10 +200,10 @@ async function scan(raw: string | File): Promise<void> {
     const bytes = typeof raw === 'string' ? raw : await raw.arrayBuffer();
     if (current !== generation) return;
     if (typeof bytes !== 'string') rawInput.value = new TextDecoder().decode(bytes);
-    const mail = await parseEml(bytes, DEFAULT_CONFIG);
+    const [mail, { scanMail }] = await Promise.all([parseEml(bytes, DEFAULT_CONFIG), import('../core/engine')]);
     if (current !== generation) return;
-    manualMail = mail;
-    renderAnalysis(resultRoot, scanMail(mail, settings));
+    refreshManual = () => renderAnalysis(resultRoot, scanMail(mail, settings));
+    refreshManual();
   } catch (err) {
     if (current !== generation) return;
     errorEl.textContent = `無法解析這封信：${(err as Error).message}`;

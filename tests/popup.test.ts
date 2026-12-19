@@ -78,6 +78,24 @@ it('shows each mismatch next to the inert filename in both the reader and the fu
   }
 });
 
+it('isolates spoofed filenames and logical suffixes in previews and verdict evidence', async () => {
+  const mail = await parseEml(loadFixture('attachments/signature-mismatch.eml'), TEST_CONFIG);
+  mail.attachments[0]!.filename = '<img>הערות\u202e.m\u200bsi';
+  const result = analyzeMailDetailed(mail);
+  const panel = document.createElement('div');
+  renderAnalysis(panel, result);
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, false, result), warnings: [] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('.file-suffix')).toBeTruthy());
+  const verdictEvidence = [...panel.querySelectorAll('.ev')].find(node => node.textContent?.includes('[RLO]'))!;
+  for (const root of [reader(), panel.querySelector('.files')!, verdictEvidence]) {
+    expect(root.querySelector('img, a')).toBeNull();
+    expect(root.querySelector('bdi')?.textContent).toBe('<img>הערות[RLO].m[ZWSP]si');
+    expect(root.querySelector('.file-suffix > bdi[dir="ltr"]')?.textContent).toBe('.msi');
+    expect(root.textContent).not.toMatch(/[\p{Bidi_Control}\u200b]/u);
+  }
+});
+
 it('discards a delayed response after close, reselection or tab change', async () => {
   let finish!: (res: PreviewResponse) => void;
   send.mockReturnValueOnce(new Promise<PreviewResponse>(resolve => { finish = resolve; }));

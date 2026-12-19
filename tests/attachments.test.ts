@@ -1,14 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkAttachments, inspectAttachments } from '../src/core/checks/attachments';
 import { createMail } from '../src/core/parse/mail';
+import { parseEml } from '../src/core/parse/mime';
 import type { Attachment } from '../src/core/types';
 import {
   ATTACHMENT_CATALOG_VERSION, ATTACHMENT_EXTENSION_CATALOG, getAttachmentExtension,
 } from '../src/core/util/attachment-catalog';
 import { MAX_ATTACHMENTS } from '../src/core/util/file-type';
-import {
-  MAX_ATTACHMENT_EVIDENCE_LENGTH, MAX_FILENAME_LENGTH, parseAttachmentFilename,
-} from '../src/core/util/filename';
+import { MAX_FILENAME_LENGTH } from '../src/core/util/filename';
 import { TEST_CONFIG } from './helpers';
 
 function attachment(filename: string, mimeType = 'application/octet-stream'): Attachment {
@@ -76,7 +75,7 @@ describe('attachment type catalog', () => {
 describe('attachment findings', () => {
   it.each([
     'report.pdf.exe', 'report.pdf.final.lnk', 'invoice.pdf.v2.msi',
-    'capture.PNG.2026..draft.v2.JS', '報表．ＰＤＦ．2026.l\u200bnk.　',
+    'capture.PNG.2026..draft.v2.JS',
   ])('uses the complete suffix chain on %s', filename => {
     expect(scores([attachment(filename)])).toEqual({
       'attachment.executable': 5, 'attachment.double-extension': 3,
@@ -116,6 +115,52 @@ describe('attachment findings', () => {
     ]);
   });
 
+  it('uses the stronger spoofing signal per file and keeps independent type evidence', () => {
+    const disguised = attachment('報表\u202e．ＰＤＦ．2026.l\u200bnk.\u3000');
+    expect(scores([disguised])).toEqual({
+      'attachment.executable': 5, 'attachment.double-extension': 3, 'attachment.bidi-name': 3,
+    });
+    const hidden = attachment('報表．ＰＤＦ．2026.l\u200bnk.\u3000');
+    expect(scores([hidden])).toEqual({
+      'attachment.executable': 5, 'attachment.double-extension': 3, 'attachment.hidden-suffix': 2,
+    });
+    expect(scores([attachment('readme.txt. '), attachment('readme.t\u2060xt')])).toEqual({
+      'attachment.hidden-suffix': 2,
+    });
+    expect(scores([attachment('memo.l\u200enk')])).toEqual({
+      'attachment.executable': 5, 'attachment.hidden-suffix': 2,
+    });
+    expect(scores([attachment('الملف.pdf'), attachment('הערות.pdf'), attachment('👩\u200d💻.pdf'),
+      attachment('\u2067الملف\u2069\u200f.pdf'), attachment('\u2067الملف.pdf\u2069'), attachment('file. ')])).toEqual({});
+  });
+
+  it('inspects every decoded MIME name locally, including an override outside the display excerpt', async () => {
+    const names = ['a'.repeat(200) + '\u202e' + 'b'.repeat(200) + '.LnK',
+      'memo\u202d.MsI', '\u2067הערות\u2069.pdf'];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    try {
+      const mail = await parseEml(['From: test@example.test', 'Content-Type: multipart/mixed; boundary=x', '',
+        ...names.flatMap(name => ['--x', 'Content-Type: application/octet-stream',
+          `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(name)}`, '', 'INERT']),
+        '--x--', ''].join('\r\n'), TEST_CONFIG);
+      expect(mail.attachments.map(file => file.filename)).toEqual(names);
+      const { items, signals } = inspectAttachments(mail.attachments);
+      expect(signals.map(({ id, points }) => [id, points])).toEqual([
+        ['attachment.executable', 5], ['attachment.bidi-name', 3],
+      ]);
+      expect(items.map(({ suffix }) => suffix)).toEqual(['.lnk', '.msi', '.pdf']);
+      expect(items.map(item => item.signals.map(({ id }) => id))).toEqual([
+        ['attachment.executable', 'attachment.bidi-name'], ['attachment.executable', 'attachment.bidi-name'], [],
+      ]);
+      expect(items[0]?.name).toMatch(/\[RLO\].*\.LnK$/);
+      expect(items[1]?.name).toBe('memo[LRO].MsI');
+      expect(items.map(item => item.name).join('')).not.toMatch(/\p{Bidi_Control}/u);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('preserves early findings and flags filename and attachment-count limits', () => {
     const inputs = [attachment('first.pdf.exe'), attachment('a'.repeat(MAX_FILENAME_LENGTH + 1), 'text/html'),
       ...Array.from({ length: MAX_ATTACHMENTS - 2 }, () => attachment('readme.txt')),
@@ -125,41 +170,5 @@ describe('attachment findings', () => {
     expect(coverage).toEqual(['analysis-limit']);
     expect(signals.map(s => s.id)).toEqual(['attachment.executable', 'attachment.double-extension', 'attachment.html']);
     expect(items[1]?.name).toBe('（檔名過長）');
-  });
-});
-
-describe('shared filename parsing', () => {
-  it('strips paths, normalizes Unicode and preserves full suffix chains and ambiguity flags', () => {
-    expect(parseAttachmentFilename('C:\\private\\folder/正常．ＰＤＦ..v1.MsI.　')).toMatchObject({
-      suffix: 'msi', literalSuffix: '', precedingSuffixes: ['pdf', '', 'v1'],
-      flags: { trailingPadding: true, emptySegments: true, pathComponents: true, ambiguous: true },
-    });
-    expect(parseAttachmentFilename('private／file.PDF').displayName).toBe('file.PDF');
-    expect(parseAttachmentFilename('file.pdf\n').literalSuffix).toBe('');
-  });
-
-  it('records raw controls before the display limit and keeps the normalized suffix visible', () => {
-    const name = 'a'.repeat(300) + '\u202e' + '測'.repeat(200) + '.LNK';
-    const result = parseAttachmentFilename(name);
-    expect(result).toMatchObject({ suffix: 'lnk', literalSuffix: 'lnk', flags: { bidiOverride: true, rightToLeftOverride: true } });
-    expect(result.displayName).toMatch(/\[RLO\].*\.LNK$/);
-    expect(result.displayName.length).toBeLessThanOrEqual(MAX_ATTACHMENT_EVIDENCE_LENGTH);
-    expect(result.displayName).not.toMatch(/\p{Bidi_Control}/u);
-    expect(parseAttachmentFilename('名字\u202d.docx').flags.leftToRightOverride).toBe(true);
-    expect(parseAttachmentFilename('\u2067الملف\u2069\u200f.pdf').flags).toMatchObject({
-      bidiOverride: false, bidiMark: true, bidiIsolate: true, invisibleInSuffix: false,
-    });
-  });
-
-  it('distinguishes invisible characters inside suffixes from multilingual text and stem joiners', () => {
-    const hidden = parseAttachmentFilename('報表.ln\u200bk');
-    expect(hidden).toMatchObject({ suffix: 'lnk', literalSuffix: '', flags: { invisibleInSuffix: true, invisible: true } });
-    expect(hidden.displayName).toBe('報表.ln[ZWSP]k');
-    for (const normal of ['中文.pdf', 'الملف.pdf', 'הערות.pdf', 'résumé.pdf', '👩\u200d💻.pdf', 'chapter.v2.pdf']) {
-      expect(parseAttachmentFilename(normal)).toMatchObject({
-        suffix: 'pdf', literalSuffix: 'pdf', flags: { bidiOverride: false, invisibleInSuffix: false, ambiguous: false },
-      });
-    }
-    expect(parseAttachmentFilename('').flags.ambiguous).toBe(true);
   });
 });

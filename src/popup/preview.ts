@@ -1,6 +1,6 @@
 import type { ListStatus } from '../platforms/list-status';
 import type { ResourceInfo } from '../core/parse/html-privacy';
-import { attachmentList, disabledText, privacySection } from '../ui/render';
+import { attachmentList, disabledText, domainList, privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
 
 type Entry = ListStatus['previews'][number];
@@ -80,8 +80,10 @@ export function bindPreviews() {
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));
     for (const warning of warnings) content.append(line('p', warning, 'notice'));
+    if (preview.domains?.length) content.append(domainList(preview.domains));
     if (preview.filenames.length) {
-      content.append(line('h2', '附件名稱'), attachmentList(preview.filenames, preview.attachmentNotes ?? []));
+      content.append(line('h2', '附件名稱'),
+        attachmentList(preview.filenames, preview.attachmentNotes ?? [], preview.attachmentSuffixes ?? []));
     }
     if (response.privacy?.length) {
       const resources = response.resources;

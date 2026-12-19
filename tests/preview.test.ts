@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { scanMail } from '../src/core/engine';
 import { createMail } from '../src/core/parse/mail';
 import { parseEml } from '../src/core/parse/mime';
 import { buildPreview } from '../src/core/preview';
@@ -7,14 +8,31 @@ import { loadFixture, TEST_CONFIG } from './helpers';
 const parse = (body: string) => parseEml('From: user@example.org\r\n' + body, TEST_CONFIG);
 
 describe('plain-text preview', () => {
+  it.each([
+    ['filename', 10, ['attachment.bidi-name', 'attachment.hidden-suffix']],
+    ['domains', 9, ['link.confusable-domain', 'link.confusable-label']],
+    ['ordinary', 0, []],
+  ] as const)('keeps the Unicode %s fixture consistent with the manual scan', async (name, score, ids) => {
+    const mail = await parseEml(loadFixture('unicode/' + name + '.eml'), TEST_CONFIG);
+    const result = scanMail(mail, { linkScan: true, attachmentScan: true });
+    const preview = buildPreview(mail, false, result);
+    expect(result.verdict.score).toBe(score);
+    expect(result.verdict.signals.map(s => s.id)).toEqual(expect.arrayContaining([...ids]));
+    expect(preview.partial).toBe(false);
+    expect(preview.domains ?? []).toEqual(result.domains);
+    expect(preview.filenames).toEqual(result.attachments.map(item => item.name));
+    expect(JSON.stringify(preview)).not.toMatch(/\p{Bidi_Control}|\u200b|INERT PLACEHOLDER/u);
+  });
+
   it('sends only the excerpt, hosts and sanitized filenames', async () => {
     const mail = await parseEml(loadFixture('gmail-display-name.eml'), TEST_CONFIG);
     const result = buildPreview(mail, false);
     expect(result.text).toContain('請開啟附件');
     expect(result.hosts).toEqual(['ntu-verify.example.org']);
     expect(result.filenames).toEqual(['帳號驗證.html']);
+    expect(result.attachmentSuffixes).toEqual(['.html']);
     expect(result).not.toHaveProperty('alternateText');
-    expect(Object.keys(result).sort()).toEqual(['filenames', 'hosts', 'partial', 'text', 'truncated']);
+    expect(Object.keys(result).sort()).toEqual(['attachmentSuffixes', 'filenames', 'hosts', 'partial', 'text', 'truncated']);
     expect(JSON.stringify(result)).not.toContain('gmail.com');
   });
 
@@ -61,7 +79,22 @@ describe('plain-text preview', () => {
     expect(result.hosts).toHaveLength(20);
     expect(result.hosts.at(-1)).toBe('h19.example');
     expect(result.filenames).toHaveLength(20);
-    expect(result.filenames[0]).toMatch(/^測+…測+\.html$/);
+    expect(result.filenames[0]).toMatch(/^\[RLO\]測+…測+\.html$/);
+    expect(result.attachmentSuffixes).toEqual(Array(20).fill('.html'));
     expect(result.truncated).toBe(true);
+  });
+
+  it('uses the same inert attachment names with attachment checks disabled', () => {
+    const mail = createMail({ attachments: [
+      { filename: '報表\u202e.l\u200bnk. ', mimeType: '', content: null, size: 0 },
+    ] });
+    const enabled = buildPreview(mail, false, scanMail(mail, { linkScan: true, attachmentScan: true }));
+    const disabled = buildPreview(mail, false, scanMail(mail, { linkScan: true, attachmentScan: false }));
+    expect(disabled).toMatchObject({ disabled: ['attachment'], filenames: ['報表[RLO].l[ZWSP]nk.[SPACE]'],
+      attachmentSuffixes: ['.lnk'] });
+    expect(disabled.filenames).toEqual(enabled.filenames);
+    expect(disabled.attachmentSuffixes).toEqual(enabled.attachmentSuffixes);
+    expect(disabled).not.toHaveProperty('attachmentNotes');
+    expect(enabled.attachmentNotes?.[0]).toContain('檔名含有可能掩飾副檔名的文字方向覆寫字元');
   });
 });

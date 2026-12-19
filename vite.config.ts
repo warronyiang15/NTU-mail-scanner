@@ -15,6 +15,11 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: { popup: resolve(projectRoot, 'src/popup/popup.html') },
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'unicode', test: /unicode-security\.json|node_modules\/(?:tr46|bidi-js|punycode)\// }],
+        },
+      },
     },
   },
 });

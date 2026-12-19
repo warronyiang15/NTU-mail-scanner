@@ -125,6 +125,50 @@ it('blocks a listed host before normal HTTPS handling or HTTP confirmation', () 
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it('confirms only the affected HTTPS link and preserves the real destination after approval', () => {
+  const link = add('https://scοpe.test/private?token=secret');
+  link.textContent = 'scope.test';
+  const actual = new URL(link.href);
+  click(link);
+  expect(prompt.mock.calls[0]![0]).toMatchObject({
+    action: 'confirm', host: actual.hostname, scheme: 'https', reference: 'scope.test',
+  });
+  expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toMatch(/token|secret|private/);
+  answer()(false);
+  expect(navigate).not.toHaveBeenCalled();
+  click(add('https://scope.test/'));
+  expect(native).toHaveBeenCalledTimes(1);
+  click(link);
+  answer()(true);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(actual.href, false);
+  DEFAULT_CONFIG.userBlockDomains.push(actual.hostname);
+  click(link);
+  expect(prompt.mock.calls.at(-1)![0].action).toBe('block');
+  answer()(true);
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
+
+it('invalidates a comparison when the visible domain changes, even if restored', () => {
+  const link = add('https://tearn.example');
+  link.textContent = 'team.example';
+  click(link);
+  const approve = answer();
+  link.firstChild!.nodeValue = 'changed.example';
+  link.firstChild!.nodeValue = 'team.example';
+  approve(true);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it('confirms an unmatched confusable label and includes HTTP risk when present', () => {
+  const link = add('http://ѕсоре.test');
+  click(link);
+  const notice = prompt.mock.calls[0]![0];
+  expect(notice.reference).toBeUndefined();
+  expect(notice.reason).toMatch(/混淆.*未加密/);
+  answer()(false);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 it('ignores controls outside the body, non-message pages and right clicks', () => {
   click(add(http, document.body));
   const link = add(http);
@@ -224,6 +268,13 @@ describe('dialog', () => {
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     expect(document.activeElement).toBe(link);
     expect(dialog.isConnected).toBe(false);
+    const suspicious = add('https://tearn.test/secret');
+    suspicious.textContent = 'team.test';
+    click(suspicious);
+    const review = (roots.mock.results.at(-1)!.value as ShadowRoot).querySelector('dialog')!;
+    expect([...review.querySelectorAll('bdi')].map(e => e.textContent)).toEqual(['tearn.test', 'team.test']);
+    expect(review.textContent).not.toMatch(/外部應用程式|未加密|secret/);
+    review.dispatchEvent(new Event('cancel', { cancelable: true }));
     click(add('data:,example'));
     const blocked = (roots.mock.results.at(-1)!.value as ShadowRoot).querySelector('dialog')!;
     expect(blocked.querySelectorAll('button')).toHaveLength(1);

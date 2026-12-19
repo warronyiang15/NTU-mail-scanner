@@ -29,7 +29,8 @@ export function describeVerdict(verdict: Verdict, partial: boolean, embeddedCont
   const incomplete = partial && verdict.level === 'safe';
   let label = LEVEL_TEXT[verdict.level];
   if (incomplete) label = '部分結果';
-  else if (verdict.level === 'safe' && (embeddedContentUninspected || privacy.length || reasons.some(s => s.category === 'link'))) label = '風險分數低';
+  else if (verdict.level === 'safe' && (embeddedContentUninspected || privacy.length ||
+    reasons.some(s => s.category === 'link' || s.category === 'attachment'))) label = '風險分數低';
   return { privacy, reasons, incomplete, label };
 }
 
@@ -48,10 +49,12 @@ const STYLE = `
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
   .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; overflow-wrap: anywhere; }
   .privacy small { display: block; color: #57606a; margin-top: 4px; }
+  .domains { overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
   .files { margin-top: 10px; border-top: 1px solid #0002; padding-top: 8px; overflow-wrap: anywhere; }
   .files summary { cursor: pointer; font-weight: 600; }
   .files li { margin: 5px 0; }
   .files small { display: block; color: #784500; }
+  .file-suffix { display: block; color: #57606a; font-size: 12px; }
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -82,26 +85,48 @@ export function privacySection(findings: Pick<Signal, 'title' | 'evidence'>[]): 
   return section;
 }
 
-export function attachmentList(names: string[], notes: string[][]) {
+function attachmentSuffix(suffix: string): HTMLElement {
+  const label = el('span', 'file-suffix', '偵測到的副檔名 ');
+  const value = el('bdi', '', suffix);
+  value.dir = 'ltr';
+  label.append(value);
+  return label;
+}
+
+export function attachmentList(names: string[], notes: string[][], suffixes: string[]) {
   const list = el('ul');
   names.forEach((name, i) => {
     const row = el('li');
     row.append(el('bdi', '', name));
+    const suffix = suffixes[i];
+    if (suffix) row.append(attachmentSuffix(suffix));
     for (const note of notes[i] ?? []) row.append(el('small', '', note));
     list.append(row);
   });
   return list;
 }
 
+export function domainList(domains: Analysis['domains']) {
+  const list = el('ul', 'domains');
+  for (const { host, reference } of domains) {
+    const row = el('li');
+    row.append('實際目的地　', el('bdi', '', host));
+    if (reference) row.append(el('br'), '外觀相似的網域　', el('bdi', '', reference));
+    list.append(row);
+  }
+  return list;
+}
+
 export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis) {
   const embedded = result.attachments.some(item => item.embeddedContentUninspected);
   const panel = renderVerdict(root, result.verdict, result.coverage.length > 0, result.disabled, embedded);
+  if (result.domains.length) panel.append(domainList(result.domains));
   if (result.attachments.length) {
     const files = el('details', 'files');
     const notes = result.attachments.map(attachmentNotes);
     files.open = notes.some(rows => rows.length > 0);
     files.append(el('summary', '', `附件明細（${notes.length}）`),
-      attachmentList(result.attachments.map(item => item.name), notes));
+      attachmentList(result.attachments.map(item => item.name), notes, result.attachments.map(item => item.suffix)));
     panel.append(files);
   }
 }
@@ -130,7 +155,16 @@ export function renderVerdict(
     for (const s of reasons) {
       const li = el('li', '', s.title);
       li.append(el('span', 'pts', s.points > 0 ? `+${s.points}` : `${s.points}`));
-      if (s.evidence) li.append(el('span', 'ev', s.evidence));
+      if (s.evidence && s.category === 'attachment') {
+        const evidence = el('span', 'ev');
+        evidence.append(el('bdi', '', s.evidence));
+        if ('attachmentSuffix' in s && typeof s.attachmentSuffix === 'string') {
+          evidence.append(attachmentSuffix(s.attachmentSuffix));
+        }
+        li.append(evidence);
+      } else if (s.evidence) {
+        li.append(el('span', 'ev', s.evidence));
+      }
       ul.append(li);
     }
     panel.append(ul);
