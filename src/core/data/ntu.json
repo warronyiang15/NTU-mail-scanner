@@ -1,9 +1,16 @@
 {
   "$comment": "NTU-related domains and names, shared by all checks. When adding entries, cite the source in your PR.",
   "domains": ["ntu.edu.tw"],
+  "$relatedDomains": "Not NTU itself but legitimately sends NTU-related mail (e.g. NTU Hospital, survey services used by NTU offices). Mail from these domains may use NTU names without being flagged. To be filled in, see docs/SPEC.md Q7.",
+  "relatedDomains": [],
+  "$otherOrgDomains": "Real organizations whose domain looks like NTU's; never reported as lookalikes. Other Taiwanese universities under .edu.tw need no entry: .edu.tw cannot be registered by attackers.",
+  "otherOrgDomains": ["ntu.edu.sg"],
+  "$brandNames": "Names that mean NTU in a display name. Chinese names match anywhere; Latin names match as whole words only (NTUST does not match NTU). Names are normalized first (full-width to half-width, 台 to 臺, spaces removed), so list only the 臺 form. Avoid short names that occur inside other words, e.g. 計中 inside 設計中心.",
   "brandNames": [
-    "臺大", "台大", "國立臺灣大學", "國立台灣大學", "臺灣大學", "台灣大學",
-    "計算機及資訊網路中心", "計資中心", "計中",
-    "NTU", "National Taiwan University", "NTU COOL", "myNTU"
-  ]
+    "臺大", "國立臺灣大學", "臺灣大學",
+    "計算機及資訊網路中心", "計資中心", "臺大計中",
+    "NTU", "National Taiwan University", "NTU COOL", "NTUCOOL", "myNTU"
+  ],
+  "$brandTokens": "Domain labels (split on . - _) that mean NTU, e.g. ntu-mail-verify.com",
+  "brandTokens": ["ntu", "ntucool", "myntu"]
 }

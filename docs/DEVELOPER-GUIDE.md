@@ -180,7 +180,10 @@ describe('checkContent', () => {
 | `isSubdomainOf(host, parent)` | 同上 | `isSubdomainOf('cc.ntu.edu.tw', 'ntu.edu.tw')` → `true` |
 | `hostOf(url)` | 同上 | 網址 → 主機名稱，失敗回傳 `''` |
 | `createMail({...})` | `src/core/parse/mail.ts` | 寫測試時快速造一封信 |
-| NTU 網域與名稱 | `src/core/data/ntu.json` | `import ntu from '../data/ntu.json'` |
+| `ntuLookalike(host)` | `src/core/util/ntu.ts` | 網域是否假裝成臺大網域，例如 `ntu-edu.tw` → `{ kind: 'mimic' }`；不是就回傳 `null`。檢查連結網域也可以用 |
+| `isNtuDomain(host)` / `isNtuRelatedDomain(host)` | 同上 | 是否為臺大網域 / 臺大或合法的相關網域 |
+| `findNtuBrand(name)` | 同上 | 文字裡是否自稱臺大，例如 `'台大計中'` → `'臺大'`（會處理全形、台／臺、空白） |
+| NTU 網域與名稱 | `src/core/data/ntu.json` | `import ntu from '../data/ntu.json'`；欄位說明見 SPEC Q7 |
 
 ---
 

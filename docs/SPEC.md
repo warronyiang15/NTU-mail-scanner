@@ -27,7 +27,8 @@
 | NTU WebMail：點開信件時掃描（Q4） | ✅ 可用，在真實 WebMail 上讀到原始信 |
 | NTU WebMail：收件匣列表預先掃描（Q13） | ✅ 可用，在真實 WebMail 上確認排版與其他資料夾 |
 | popup：掃描狀態與設定（Q14） | ✅ 可用 |
-| 五個檢查模組（auth / sender / content / link / attachment） | ⬜ **尚未實作**，只有 `sender.ts` 的一條範例規則，所以目前大部分信都是 0 分 |
+| sender 檢查（顯示名稱冒充、仿冒網域，Q8） | ✅ 完成 |
+| 其他四個檢查模組（auth / content / link / attachment） | ⬜ **尚未實作**，所以目前只有冒充臺大的信會有分數 |
 | 評估資料與實驗（Q11） | ⬜ 尚未開始 |
 
 ---
@@ -64,6 +65,8 @@
 - **原因：** iris 讓「認證全部通過」的 −3 分抵銷了「索取密碼」等內文分數，結果漏抓仿冒網域的信（仿冒網域的認證當然全過）。
 - **待決定：**
   - 分組方式是否合理？例如「連結指向 NTU 網域」的負分，是否應該可以抵銷 sender 組？
+
+- **已決定（2026-12-19）：** auth 的「三項都通過」**不給負分**。仿冒網域（例如 `ntu-edu.tw`）三項一定全過，負分會把 sender 抓到的分數抵銷掉。真的需要時，只在 From 本身是 NTU 網域時給小負分。
   - 要不要加「組合規則」：例如「仿冒 NTU」+「要求輸入密碼」同時出現時直接判定危險？
 
 ### Q3. 受信任的認證結果 ✅
@@ -162,16 +165,59 @@
 
 ### Q7. NTU 網域與名稱清單 🟡
 
-- **目前**（`src/core/data/ntu.json`）：網域只有 `ntu.edu.tw`（包含所有子網域）；名稱有臺大、台大、NTU、計中、NTU COOL 等。
-- **待決定：**
-  - 臺大醫院（`ntuh.gov.tw`）、臺大校友會、學生會等是否算「NTU 網域」？
-  - 學校常用的外部服務（Google 表單、SurveyCake、報名系統等）要放進允許清單，不然真的學校通知也會被誤判。這份清單從哪裡來？
+**目前**（`src/core/data/ntu.json`）：
 
-### Q8. 仿冒網域的判斷方式 🟡
+| 欄位 | 內容 | 用途 |
+|---|---|---|
+| `domains` | `ntu.edu.tw`（包含所有子網域） | 真正的臺大網域 |
+| `relatedDomains` | **空的，待補** | 合法寄出臺大相關信件的其他網域，可以用臺大名稱而不被標記 |
+| `otherOrgDomains` | `ntu.edu.sg`（新加坡南洋理工，也叫 NTU） | 長得像但真實存在的組織，不算仿冒 |
+| `brandNames` | 臺大、國立臺灣大學、計資中心、NTU、NTU COOL、myNTU… | 顯示名稱的比對（`台` 會先轉成 `臺`，只要列 `臺` 的寫法） |
+| `brandTokens` | `ntu`、`ntucool`、`myntu` | 網域切段後的關鍵字 |
 
-- **只和 NTU 相關的網域比對**，不和全球品牌清單比。iris 就是因為比對全球品牌，才把 Uber 的 `sng.link` 誤判成仿冒 ING 銀行。
-- **要抓的形式：** `ntu-edu.tw`、`ntu.edu.tw.evil.com`、`ntuu.edu.tw`、`ntu.edu.tvv`，以及網域裡夾帶 `ntu` 的情況（例如 `ntu-mail-verify.com`）。
-- **待決定：** 編輯距離的門檻；網域裡夾帶 `ntu` 要給幾分（誤判風險較高）。
+`計中` 從名稱清單拿掉了，因為它會出現在「設計中心」「統計中心」裡；改用 `臺大計中`。
+
+**`relatedDomains` 還沒補的影響：** 從臺大醫院（`ntuh.gov.tw`）、校友會、SurveyCake、Google 表單等網域寄出、顯示名稱又寫了「臺大」的**真的信**，會被標成「寄件者名稱自稱臺大」（+3，等級「注意」）。不會被當成仿冒網域，也不會到「危險」。
+
+**待決定：** 臺大醫院、校友會、學生會、學校常用的外部服務，哪些要放進 `relatedDomains`？需要組員提供實際收到的寄件網域。
+
+### Q8. 寄件者冒充臺大（sender 檢查）✅
+
+**原則：** 只和臺大的網域、名稱比對，不和全球品牌清單比。iris 就是因為比對全球品牌，才把 Uber 的 `sng.link` 誤判成仿冒 ING 銀行。
+
+**規則（`src/core/checks/sender.ts`）：**
+
+| id | 條件 | 分數 |
+|---|---|---|
+| `sender.lookalike-domain` | 寄件網域假裝成臺大網域（見下表） | +5 |
+| `sender.display-name-impersonation` | 顯示名稱含臺大名稱，但不是從臺大或 `relatedDomains` 寄出 | +3 |
+| `sender.display-name-address` | 顯示名稱裡寫了另一個網域的信箱地址，例如 `"noreply@ntu.edu.tw" <evil@gmail.com>` | +3 |
+| `sender.lookalike-reply-path` | Reply-To 或 Return-Path 的網域假裝成臺大網域（和 From 不同網域時） | +3 |
+| `sender.ntu-keyword-domain` | 網域切段後有一段是 `ntu`，例如 `ntu-mail-verify.com` | +2 |
+| `sender.reply-to-mismatch` | Reply-To 和 From 屬於不同組織（電子報常這樣用，所以只給 +1） | +1 |
+| `sender.user-blocked` | 寄件網域在使用者的封鎖清單 | +5 |
+
+使用者信任的網域（`userAllowDomains`）不會產生任何 sender 訊號。From 是真的 `@ntu.edu.tw` 但其實是偽造的，由 auth 檢查（DMARC）負責，不在這裡。
+
+**仿冒網域的判斷（`src/core/util/ntu.ts` 的 `ntuLookalike`，links.ts 也可以用）：**
+
+| 種類 | 例子 | 判斷方式 |
+|---|---|---|
+| 放在別的網域前面 | `ntu.edu.tw.evil.com` | 主機名稱以 `ntu.edu.tw.` 開頭，但不是臺大 |
+| 只差符號或外形相似的字 | `ntu-edu.tw`、`ntu-edu.com`、`ntu-edu.tvv` | 拿掉 `.` `-` `_`、把 `rn`→`m`、`vv`→`w`、`0`→`o`、`1`→`l` 之後含有 `ntuedu` |
+| 只差一個字 | `ntu-eud.tw`、`nut-edu.tw` | 和 `ntuedu` 或 `ntuedutw` 的編輯距離 ≤ 1（相鄰兩字對調算一次） |
+| 夾帶 ntu | `ntu-mail-verify.com` | 切段後有一段等於 `ntu`、`ntucool`、`myntu`（`ntust` 不算） |
+
+**為什麼不會誤判其他學校：** `ntnu`（師大）、`nthu`（清大）、`ntut`（北科）、`ntue`（北教大）都和 `ntu` 只差一個字，但 `.edu.tw`、`.gov.tw` 只有真的機構能申請，所以這兩個後綴底下不做「差一個字」和「夾帶 ntu」的比對。`ntu.edu.sg` 在 `otherOrgDomains` 裡。
+
+**測試信的結果：** `lookalike-ntu-edu-tw` 9 分（危險）、`gmail-display-name` 3 分（注意，還沒有內文和連結規則）、三封真實或合法的信都是 0 分。
+
+**已知限制與待討論：**
+
+1. 同形字（IDN，例如用西里爾字母 `о` 假裝 `o`，網域是 `xn--…`）**沒有處理**，2026-12-19 決定先不做。
+2. 社團用 Gmail、取名「台大 XX 社」：目前會提醒（+3，注意），之後可以再討論。
+3. 中文名稱是直接找子字串，像「舞臺大師」這種名稱也會被當成含有「臺大」。目前沒遇到，先不處理。
+4. 從畫面讀資料時（`source = 'dom'`）讀不到寄件者，這些規則不會動作。
 
 ### Q9. 附件檢查範圍 ✅
 
@@ -262,3 +308,4 @@
 | 2026-12-17 | D10 / Q13：收件匣列表預先掃描 |
 | 2026-12-17 | D11 / Q14：popup 顯示掃描狀態與設定開關 |
 | 2026-12-17 | 新增「目前進度」；整理 Q4、Q12、Q13、Q14 的確認結果與暫緩項目 |
+| 2026-12-19 | Q8：sender 檢查完成；Q7：`ntu.json` 新增 `relatedDomains`、`otherOrgDomains`、`brandTokens`；Q2：auth 全部通過不給負分 |

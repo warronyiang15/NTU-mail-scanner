@@ -1,4 +1,4 @@
-import { getDomain } from 'tldts';
+import { getDomain, getPublicSuffix } from 'tldts';
 
 /** URL → hostname (lowercase); empty string if it cannot be parsed */
 export function hostOf(url: string): string {
@@ -23,4 +23,9 @@ export function isSubdomainOf(host: string, parent: string): boolean {
   const h = host.toLowerCase();
   const p = parent.toLowerCase();
   return h === p || h.endsWith('.' + p);
+}
+
+/** Hostname → public suffix, e.g. "cc.ntu.edu.tw" → "edu.tw", "ntu-edu.tw" → "tw" */
+export function publicSuffixOf(host: string): string {
+  return getPublicSuffix(host.toLowerCase()) ?? '';
 }

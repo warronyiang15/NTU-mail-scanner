@@ -19,7 +19,9 @@ import type { Check } from '../types';
  * - dmarc = fail → high points (NTU's own DMARC policy is p=none, but fail is still suspicious)
  * - spf / dkim fail
  * - DKIM passes but the signing domain (mail.auth.dkimDomains) does not match the From domain
- * - All pass → may give negative points, which only offset sender points (see score.ts)
+ * - All pass → no negative points (decided 2026-12-19, docs/SPEC.md Q2): a lookalike domain such as
+ *   ntu-edu.tw passes all three, and a negative score would cancel the sender check's points.
+ *   If needed, give a small negative only when the From domain itself is NTU's.
  */
 export const checkAuth: Check = () => {
   return [];
