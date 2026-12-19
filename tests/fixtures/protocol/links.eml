@@ -1,0 +1,14 @@
+From: Campus Newsletter <newsletter@updates.example>
+To: Reader <reader@example.org>
+Subject: Protocol guard
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>連結協定測試</p>
+<a href="https://ordinary.example/">一般網站</a>
+<a href="http://news.example/page?ref=synthetic-only">未加密網站</a>
+<a href="data:,sample">內嵌資料</a>
+<a href="demo-unknown:sample">未知協定</a>
+</body></html>

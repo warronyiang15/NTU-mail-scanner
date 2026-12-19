@@ -224,7 +224,7 @@ export function createListScanner(): ListScanner | null {
 
     // Warnings must describe these bytes, even if the earlier scan was incomplete.
     const { verdict, coverage } = analyzeMailDetailed(mail, DEFAULT_CONFIG);
-    const titles = verdict.signals.filter(s => s.points > 0).map(s => s.title.slice(0, 160));
+    const titles = verdict.signals.filter(s => s.points > 0 || s.category === 'link').map(s => s.title.slice(0, 160));
     const warnings = [...new Set(titles)].slice(0, 20);
     const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0);
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));

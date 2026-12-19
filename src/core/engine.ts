@@ -1,5 +1,6 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
+import { hasLinkAnalysisLimit } from './checks/links';
 import { DEFAULT_CONFIG } from './config';
 import { inspectHtml, type MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
@@ -24,7 +25,7 @@ export function analyzeMailDetailed(
     mail = { ...mail, htmlInfo: inspectHtml(mail.html) };
   }
   if (mail.source === 'dom') coverage.push('dom-only');
-  if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
+  if (mail.htmlInfo?.limited || hasLinkAnalysisLimit(mail.links)) coverage.push('analysis-limit');
   for (const check of checks) {
     try {
       signals.push(...check(mail, ctx));

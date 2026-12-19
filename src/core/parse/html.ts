@@ -1,6 +1,6 @@
 import { Parser } from 'htmlparser2';
 import type { Link, ParsedMail } from '../types';
-import { hostOf } from '../util/domain';
+import { classifyTarget, isScriptSchemeTarget } from '../util/target';
 import { MAX_CSS_LENGTH, MAX_HTML_BYTES, MAX_HTML_DEPTH, MAX_HTML_ITEMS, MAX_HTML_URL_LENGTH } from './html-limits';
 import { createHtmlPrivacyReader, type HtmlPrivacy } from './html-privacy';
 
@@ -22,7 +22,7 @@ interface HtmlInfo {
 export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo };
 
 function webLink(href: string, text: string): Link {
-  return { href, text, host: hostOf(href.startsWith('//') ? 'https:' + href : href) };
+  return { href, text, host: classifyTarget(href).host };
 }
 
 /** Extract inert text and link metadata in a single pass. Never construct a browser document. */
@@ -52,7 +52,7 @@ export function inspectHtml(html: string): HtmlInfo {
       if (tag === 'script' || Object.entries(attrs).some(([name, value]) =>
         /^on[a-z]+$/.test(name) ||
         (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) &&
-          /^javascript:/i.test(value.replace(/[\t\n\r]/g, '').trimStart())),
+          isScriptSchemeTarget(value)),
       )) active = true;
 
       let hidden = false;
@@ -81,8 +81,8 @@ export function inspectHtml(html: string): HtmlInfo {
         parts.push('\n');
         unlinked.push('\n');
       }
-      const href = attrs.href?.trim();
-      if ((tag === 'a' || tag === 'area') && href) {
+      const href = attrs.href;
+      if ((tag === 'a' || tag === 'area') && href !== undefined) {
         unlinked.push(' ');
         if (href.length > MAX_HTML_URL_LENGTH || anchors.length >= MAX_HTML_ITEMS) {
           limited = true;

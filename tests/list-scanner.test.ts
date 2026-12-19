@@ -163,6 +163,25 @@ describe('unread pre-scan', () => {
 });
 
 describe('explicit preview', () => {
+  it('reports protocol decisions including zero-point warnings without contacting the targets', async () => {
+    const source = loadFixture('protocol/links.eml');
+    const entry = row('1', 'Protocol guard');
+    tbody().append(entry);
+    fetchMock.mockImplementation(async () => new Response(new Uint8Array(source)));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(1));
+    expect(scanner.status()?.top[0]?.score).toBe(3);
+    const result = await scanner.preview(ids()[0]!);
+    if (!result.ok) throw new Error('preview unavailable');
+    expect(result.preview.hosts).toEqual(['ordinary.example', 'news.example']);
+    expect(result.warnings).toContain('連結使用未加密的 HTTP');
+    expect(result.warnings).toContain('連結使用不安全的通訊協定');
+    expect(result.warnings).toContain('無法確認連結目的地');
+    expect(JSON.stringify(result)).not.toMatch(/synthetic-only|data:,|demo-unknown:/);
+    expect(entry.classList.contains('unread')).toBe(true);
+    expect(requested().map(url => url.searchParams.get('_action'))).toEqual(['viewsource', 'viewsource']);
+  });
+
   it('counts affected mails, keeps privacy separate from scores and fetches only source bytes', async () => {
     const pixel = row('1', 'Newsletter - repeated small image');
     const logo = row('2', 'Newsletter - remote logo only');

@@ -1,4 +1,7 @@
 import { inspectHtml, type MailWithHtml } from './parse/html';
+import { MAX_HTML_ITEMS } from './parse/html-limits';
+import { hasLinkAnalysisLimit } from './checks/links';
+import { classifyTarget } from './util/target';
 
 /** Only this bounded, inert subset of the parsed message may cross into the popup. */
 export interface PreviewContent {
@@ -21,8 +24,9 @@ export function buildPreview(mail: MailWithHtml, partial: boolean): PreviewConte
   const alternate = html?.text && html.text !== text ? html.text : undefined;
   const hosts = new Set<string>();
   let truncated = mail.attachments.length > MAX_ITEMS;
-  for (const { href, host } of mail.links) {
-    if (!host || !/^(?:https?:)?\/\//i.test(href)) continue;
+  for (const { href } of mail.links.slice(0, MAX_HTML_ITEMS)) {
+    const { host } = classifyTarget(href);
+    if (!host) continue;
     if (host.length > 253) {
       truncated = true;
       continue;
@@ -50,7 +54,7 @@ export function buildPreview(mail: MailWithHtml, partial: boolean): PreviewConte
     ...(alternate ? { alternateText: excerpt(alternate) } : {}),
     hosts: [...hosts].slice(0, MAX_ITEMS),
     filenames,
-    partial: partial || !!html?.limited,
+    partial: partial || !!html?.limited || hasLinkAnalysisLimit(mail.links),
     truncated,
   };
 }

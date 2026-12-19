@@ -23,7 +23,7 @@ export function describeVerdict(verdict: Verdict, partial: boolean) {
   const incomplete = partial && verdict.level === 'safe';
   let label = LEVEL_TEXT[verdict.level];
   if (incomplete) label = '部分結果';
-  else if (privacy.length && verdict.level === 'safe') label = '風險分數低';
+  else if (verdict.level === 'safe' && (privacy.length || reasons.some(s => s.category === 'link'))) label = '風險分數低';
   return { privacy, reasons, incomplete, label };
 }
 

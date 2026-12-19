@@ -4,11 +4,14 @@ import { startScanner } from '../runner';
 import { loadSettings, onSettingsChanged, type Settings } from '../settings';
 import { ntuWebmailAdapter } from './adapter';
 import { createListScanner } from './list-scanner';
+import { createNavigationGuard } from './navigation';
 
 const openScanner = startScanner(ntuWebmailAdapter); // the opened mail (preview frame or full view)
 const listScanner = createListScanner(); // unread rows on the current page (top frame only)
+const navigation = createNavigationGuard();
 
 function apply(settings: Settings): void {
+  navigation.setEnabled(settings.openScan);
   openScanner.setEnabled(settings.openScan);
   listScanner?.setEnabled(settings.listScan);
 }
