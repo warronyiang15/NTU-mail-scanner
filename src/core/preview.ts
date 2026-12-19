@@ -9,6 +9,7 @@ import type { ArchiveFinding } from './checks/attachments';
 export interface PreviewContent {
   text: string;
   alternateText?: string;
+  mimeConflict?: boolean;
   hosts: string[];
   domains?: Analysis['domains'];
   filenames: string[];
@@ -22,6 +23,7 @@ export interface PreviewContent {
 
 const MAX_TEXT = 4000;
 const MAX_ITEMS = 20;
+export const MIME_UNAVAILABLE = '無法比較版本，未能確認完整的純文字與 HTML 內文。';
 
 const archiveNotices = {
   complete: '僅檢查壓縮檔目錄，未檢查檔案內容',
@@ -52,9 +54,15 @@ export function attachmentNotes(item: Analysis['attachments'][number]): string[]
 export function buildPreview(mail: MailWithHtml, partial: boolean, analysis?: Analysis): PreviewContent {
   const html = mail.htmlInfo ?? (mail.html ? inspectHtml(mail.html) : undefined);
   const plain = mail.text.trim();
-  const text = plain || html?.text || '';
+  let text = plain || html?.text || '';
   // The two excerpts can differ in formatting. This is not proof of a MIME conflict.
-  const alternate = html?.text && html.text !== text ? html.text : undefined;
+  let alternate = html?.text && html.text !== text ? html.text : undefined;
+  const pair = mail.alternatives;
+  const mimeConflict = analysis?.verdict.signals.some(s => s.id.startsWith('content.mime-'));
+  if (mimeConflict && pair && pair !== 'unavailable') {
+    text = pair.plain.trim();
+    alternate = (pair.html === mail.html && html ? html : inspectHtml(pair.html)).text;
+  }
   const hosts = new Set<string>();
   let truncated = mail.attachments.length > MAX_ITEMS || (analysis?.domains.length ?? 0) > MAX_ITEMS;
   const linksEnabled = !analysis?.disabled.includes('link');
@@ -93,7 +101,8 @@ export function buildPreview(mail: MailWithHtml, partial: boolean, analysis?: An
   };
   return {
     text: excerpt(text),
-    ...(alternate ? { alternateText: excerpt(alternate) } : {}),
+    ...(mimeConflict ? { mimeConflict: true } : {}),
+    ...(alternate !== undefined ? { alternateText: excerpt(alternate) } : {}),
     hosts: [...hosts].slice(0, MAX_ITEMS),
     ...(analysis?.domains.length ? { domains: analysis.domains.slice(0, MAX_ITEMS) } : {}),
     filenames,

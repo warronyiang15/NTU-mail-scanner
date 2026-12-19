@@ -253,6 +253,33 @@ describe('unread pre-scan', () => {
 });
 
 describe('explicit preview', () => {
+  it('keeps MIME evidence out of list status and exposes both versions and partial coverage on demand', async () => {
+    const names = ['destination', 'request', 'incomplete'];
+    const rows = names.map((name, index) => row(String(index + 1), 'MIME ' + name));
+    tbody().append(...rows);
+    fetchMock.mockImplementation(async input => {
+      const index = Number(new URL(String(input)).searchParams.get('_uid')) - 1;
+      return new Response(new Uint8Array(loadFixture('mime/' + names[index] + '.eml')));
+    });
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(3));
+    expect(scanner.status()).toMatchObject({ partial: 1, top: [{ score: 3, subject: 'MIME destination' }] });
+    expect(JSON.stringify(scanner.status())).not.toMatch(/other.test|ref=sample|驗證碼|View report/);
+    expect(rows[2]!.querySelector<HTMLElement>(BADGE)?.title).toContain('無法比較版本');
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({
+      ok: true, warnings: expect.arrayContaining(['純文字 reports.example.test，HTML other.test']),
+      preview: { mimeConflict: true, alternateText: 'View report', partial: false },
+    });
+    expect(await scanner.preview(ids()[1]!)).toMatchObject({
+      ok: true, warnings: [expect.stringContaining('驗證碼')], preview: { mimeConflict: true },
+    });
+    expect(await scanner.preview(ids()[2]!)).toMatchObject({
+      ok: true, warnings: [expect.stringContaining('無法比較版本')], preview: { partial: true },
+    });
+    expect(rows.every(r => r.classList.contains('unread'))).toBe(true);
+    expect(requested().map(url => url.searchParams.get('_action'))).toEqual(Array(6).fill('viewsource'));
+  });
+
   it('reports protocol decisions including zero-point warnings without contacting the targets', async () => {
     const source = loadFixture('protocol/links.eml');
     const entry = row('1', 'Protocol guard');

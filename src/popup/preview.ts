@@ -91,9 +91,11 @@ export function bindPreviews() {
       if (resources?.length) section.insertBefore(resourceList(resources), section.lastElementChild);
       content.append(section);
     }
-    content.append(line('h2', '純文字摘錄'), line('div', preview.text || '（無可預覽的文字）', 'excerpt'));
-    if (preview.alternateText) {
-      content.append(line('h2', 'HTML 轉文字摘錄'), line('div', preview.alternateText, 'excerpt'));
+    content.append(line('h2', preview.mimeConflict ? '純文字版本' : '純文字摘錄'),
+      line('div', preview.text || '（無可預覽的文字）', 'excerpt'));
+    if (preview.alternateText !== undefined) {
+      content.append(line('h2', preview.mimeConflict ? 'HTML 版本（純文字摘錄）' : 'HTML 轉文字摘錄'),
+        line('div', preview.alternateText || '（無可預覽的文字）', 'excerpt'));
     }
     if (preview.hosts.length) {
       const ul = document.createElement('ul');

@@ -1,12 +1,13 @@
 import { PIXEL_ID } from '../core/checks/privacy';
 import type { Verdict } from '../core/types';
 import type { Analysis } from '../core/engine';
+import { MIME_UNAVAILABLE } from '../core/preview';
 import { describeVerdict, disabledText } from './render';
 
 /** State of the small score badge shown next to a mail in the message list. */
 export type BadgeState =
   | { kind: 'pending' }
-  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; containerNotices?: string[] }
+  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; containerNotices?: string[]; mimeUnavailable?: boolean }
   | { kind: 'error'; reason: string };
 
 const STYLE = `
@@ -59,6 +60,7 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
     ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
     ...(state.disabled?.length ? [disabledText(state.disabled)] : []),
     ...(state.containerNotices ?? []),
+    ...(state.mimeUnavailable ? [MIME_UNAVAILABLE] : []),
     ...reasons.slice(0, 3).map((s) => `• ${s.title}`),
     ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · '), '無法確認資源是否已載入。'] : []),
     ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),

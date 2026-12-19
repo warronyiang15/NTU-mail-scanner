@@ -17,7 +17,7 @@ import { classifyTarget, isScriptSchemeTarget, normalizeTargetHost } from '../ut
 const SHORTENERS = ['bit.ly', 'tinyurl.com'];
 const KNOWN_TRACKERS = ['sng.link'];
 
-function organization(host: string) {
+export function organization(host: string) {
   return parse(host, { allowPrivateDomains: true, extractHostname: false }).domain ?? host;
 }
 
@@ -27,7 +27,7 @@ export function isBlockedLinkHost(host: string, config: Pick<Config, 'userBlockD
   return inDomainList(normalizeTargetHost(host), config.userBlockDomains.map(normalizeTargetHost));
 }
 
-function shortenHost(host: string, limit = MAX_HTML_EVIDENCE_LENGTH): string {
+export function shortenHost(host: string, limit = MAX_HTML_EVIDENCE_LENGTH): string {
   return host.length <= limit ? host : '…' + host.slice(1 - limit);
 }
 
@@ -87,6 +87,7 @@ export function inspectLinks(mail: MailWithHtml, { config }: CheckContext) {
   };
   const fromOrg = organization(normalizeTargetHost(mail.from?.domain ?? ''));
   let scriptAnchors: Set<string> | undefined;
+  let displayMismatch: { shown: string; actual: string } | undefined;
 
   for (const { href, text } of mail.links.slice(0, MAX_HTML_ITEMS)) {
     const target = classifyTarget(href);
@@ -103,7 +104,10 @@ export function inspectLinks(mail: MailWithHtml, { config }: CheckContext) {
         add(finding('unrecognized-target', 0, '無法確認連結目的地'));
       } else {
         if (warning && (!domains.has(target.host) || warning.reference)) domains.set(target.host, warning);
-        for (const signal of checkWebLink(shown, target.host, fromOrg, config, warning)) add(signal);
+        for (const signal of checkWebLink(shown, target.host, fromOrg, config, warning)) {
+          if (signal.id === 'link.display-mismatch') displayMismatch ??= { shown, actual: target.host };
+          add(signal);
+        }
       }
     }
     if (target.reason === 'insecure-http') {
@@ -120,7 +124,7 @@ export function inspectLinks(mail: MailWithHtml, { config }: CheckContext) {
       add(finding('unrecognized-target', 0, '無法確認連結目的地'));
     }
   }
-  return { signals: [...findings.values()], domains: [...domains.values()], limited };
+  return { signals: [...findings.values()], domains: [...domains.values()], limited, displayMismatch };
 }
 
 export const checkLinks: Check = (mail, ctx) => inspectLinks(mail, ctx).signals;

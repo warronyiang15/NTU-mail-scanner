@@ -63,6 +63,25 @@ it('only fetches on request, renders literal data and restores focus after two p
   expect(reader().textContent).not.toContain('outside.example');
 });
 
+it('labels conflicting MIME excerpts as inert text and keeps excerpts out of full results', async () => {
+  const mail = await parseEml(loadFixture('mime/destination.eml'), TEST_CONFIG);
+  const result = analyzeMailDetailed(mail);
+  const panel = document.createElement('div');
+  renderAnalysis(panel, result);
+  expect(panel.textContent).toContain('純文字 reports.example.test，HTML other.test');
+  expect(panel.textContent).not.toMatch(/ref=sample|View report/);
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, false, result), warnings: [] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelectorAll('.excerpt')).toHaveLength(2));
+  expect(reader().textContent).toContain('純文字版本');
+  expect(reader().textContent).toContain('HTML 版本（純文字摘錄）');
+  expect(reader().textContent).toContain('View report');
+  expect(reader().querySelector('a, img, iframe, script')).toBeNull();
+  renderAnalysis(panel, analyzeMailDetailed(await parseEml(loadFixture('mime/incomplete.eml'), TEST_CONFIG)));
+  expect(panel.textContent).toContain('無法比較版本');
+  expect(panel.textContent).not.toContain('看起來安全');
+});
+
 it('shows each mismatch next to the inert filename in both the reader and the full panel', async () => {
   const mail = await parseEml(loadFixture('attachments/signature-mismatch.eml'), TEST_CONFIG);
   mail.attachments[0]!.filename = '<img src=x>.jpg';

@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../../core/config';
 import { scanMail } from '../../core/engine';
 import { parseEml } from '../../core/parse/mime';
-import { buildPreview, containerNotice } from '../../core/preview';
+import { buildPreview, containerNotice, MIME_UNAVAILABLE } from '../../core/preview';
 import { isPrivacySignal } from '../../core/checks/privacy';
 import { createBadge, setBadge } from '../../ui/badge';
 import { summarizeList, type ListEntry, type ListStatus } from '../list-status';
@@ -187,7 +187,8 @@ export function createListScanner(): ListScanner | null {
           const { verdict, coverage, disabled, attachments } = scanMail(mail, policy);
           const partial = coverage.length > 0;
           const containerNotices = [...new Set(attachments.map(containerNotice).filter(Boolean))];
-          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, containerNotices } };
+          const mimeUnavailable = coverage.includes('mime-unavailable');
+          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, containerNotices, mimeUnavailable } };
         } else {
           entry = errorEntry('無法確認下載到的是這封信');
         }
@@ -230,8 +231,17 @@ export function createListScanner(): ListScanner | null {
     const { verdict, coverage } = result;
     const preview = buildPreview(mail, coverage.length > 0, result);
     const shown = new Set(result.attachments.slice(0, preview.filenames.length).flatMap(item => item.signals));
-    const titles = verdict.signals.filter(s => !shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment'));
-    const warnings = [...new Set(titles.map(s => s.title.slice(0, 160)))].slice(0, 20);
+    const notices = new Set<string>();
+    if (coverage.includes('mime-unavailable')) notices.add(MIME_UNAVAILABLE);
+    for (const s of verdict.signals) {
+      if (s.id.startsWith('content.mime-')) {
+        notices.add(s.title);
+        if (s.evidence) notices.add(s.evidence);
+      } else if (!shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment')) {
+        notices.add(s.title.slice(0, 160));
+      }
+    }
+    const warnings = [...notices].slice(0, 20);
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources };
   }

@@ -1,25 +1,27 @@
 import { Parser } from 'htmlparser2';
 import type { Link, ParsedMail } from '../types';
+import type { MimeAlternatives } from './mime-alternatives';
 import { classifyTarget, isScriptSchemeTarget } from '../util/target';
 import { MAX_CSS_LENGTH, MAX_HTML_BYTES, MAX_HTML_DEPTH, MAX_HTML_ITEMS, MAX_HTML_URL_LENGTH } from './html-limits';
 import { createHtmlPrivacyReader, type HtmlPrivacy } from './html-privacy';
 
 const BLOCKS = new Set(['p', 'div', 'br', 'li', 'tr', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const OMIT = new Set(['head', 'script', 'style', 'template', 'title', 'noscript']);
-const BARE_URL = /https?:\/\/[^\s<>"'）」』，。]+/gi;
+export const BARE_URL = /https?:\/\/[^\s<>"'）」』，。]+/gi;
 
 interface HtmlInfo {
   text: string;
   /** Visible text outside anchors. A URL in a deceptive label isn't another destination. */
   unlinkedText: string;
   anchors: Link[];
+  footerAnchors?: Set<Link>;
   active: boolean;
   limited: boolean;
   privacy: HtmlPrivacy;
 }
 
 // Extra transient information from parseEml. Existing checks and DOM mail keep the ParsedMail contract.
-export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo; sourceCapped?: boolean };
+export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo; sourceCapped?: boolean; alternatives?: MimeAlternatives };
 
 function webLink(href: string, text: string): Link {
   return { href, text, host: classifyTarget(href).host };
@@ -31,6 +33,8 @@ export function inspectHtml(html: string): HtmlInfo {
   const unlinked: string[] = [];
   const anchors: Link[] = [];
   let anchor: Link | undefined;
+  let footerAt = 0;
+  let footerAnchors: Set<Link> | undefined;
   let depth = 0;
   let hiddenAt = 0;
   let concealedAt = 0;
@@ -81,6 +85,7 @@ export function inspectHtml(html: string): HtmlInfo {
         parts.push('\n');
         unlinked.push('\n');
       }
+      if (!footerAt && (tag === 'footer' || attrs.role === 'contentinfo')) footerAt = depth;
       const href = attrs.href;
       if ((tag === 'a' || tag === 'area') && href !== undefined) {
         unlinked.push(' ');
@@ -90,6 +95,7 @@ export function inspectHtml(html: string): HtmlInfo {
         }
         const link = webLink(href, tag === 'area' ? attrs.alt ?? '' : '');
         anchors.push(link);
+        if (footerAt) (footerAnchors ??= new Set()).add(link);
         if (tag === 'a') anchor = link;
       }
     },
@@ -121,6 +127,7 @@ export function inspectHtml(html: string): HtmlInfo {
       if (concealedAt === depth) concealedAt = 0;
       if (visibility.at(-1)?.depth === depth) visibility.pop();
       if (inertAt === depth) inertAt = 0;
+      if (footerAt === depth) footerAt = 0;
       if (hiddenAt === depth) hiddenAt = 0;
       depth--;
     },
@@ -137,7 +144,7 @@ export function inspectHtml(html: string): HtmlInfo {
   parser.end(html);
   const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
   const privacy = resources.finish();
-  return { text, unlinkedText: unlinked.join(''), anchors, active, ...privacy, limited: limited || privacy.limited };
+  return { text, unlinkedText: unlinked.join(''), anchors, footerAnchors, active, ...privacy, limited: limited || privacy.limited };
 }
 
 /** Decode a text fragment without interpreting literal angle brackets as markup. */

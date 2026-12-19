@@ -1,7 +1,7 @@
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
 import type { ArchiveFinding } from '../core/checks/attachments';
-import { attachmentNotes } from '../core/preview';
+import { attachmentNotes, MIME_UNAVAILABLE } from '../core/preview';
 import type { Level, Signal, Verdict } from '../core/types';
 
 /**
@@ -31,7 +31,7 @@ export function describeVerdict(verdict: Verdict, partial: boolean, embeddedCont
   let label = LEVEL_TEXT[verdict.level];
   if (incomplete) label = '部分結果';
   else if (verdict.level === 'safe' && (embeddedContentUninspected || privacy.length ||
-    reasons.some(s => s.category === 'link' || s.category === 'attachment'))) label = '風險分數低';
+    reasons.some(s => s.category === 'link' || s.category === 'attachment' || s.id.startsWith('content.mime-')))) label = '風險分數低';
   return { privacy, reasons, incomplete, label };
 }
 
@@ -135,6 +135,7 @@ export function domainList(domains: Analysis['domains']) {
 export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis) {
   const embedded = result.attachments.some(item => item.embeddedContentUninspected);
   const panel = renderVerdict(root, result.verdict, result.coverage.length > 0, result.disabled, embedded);
+  if (result.coverage.includes('mime-unavailable')) panel.append(el('p', 'warn', MIME_UNAVAILABLE));
   if (result.domains.length) panel.append(domainList(result.domains));
   if (result.attachments.length) {
     const files = el('details', 'files');
