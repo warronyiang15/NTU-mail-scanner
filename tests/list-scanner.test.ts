@@ -2,6 +2,7 @@
 // @vitest-environment-options {"url":"https://wmail1.cc.ntu.edu.tw/rc/?_task=mail"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createListScanner, type ListScanner } from '../src/platforms/ntu-webmail/list-scanner';
+import { loadFixture } from './helpers';
 
 const BADGE = '[data-ntu-mail-scanner-badge]';
 const token = 'synthetic-token';
@@ -162,6 +163,40 @@ describe('unread pre-scan', () => {
 });
 
 describe('explicit preview', () => {
+  it('counts affected mails, keeps privacy separate from scores and fetches only source bytes', async () => {
+    const pixel = row('1', 'Newsletter - repeated small image');
+    const logo = row('2', 'Newsletter - remote logo only');
+    tbody().append(pixel, logo);
+    fetchMock.mockImplementation(async input => {
+      const url = new URL(String(input));
+      const file = url.searchParams.get('_uid') === '1' ? 'possible-pixel' : 'remote-logo';
+      return new Response(new Uint8Array(loadFixture('privacy/' + file + '.eml')));
+    });
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(2));
+    const status = scanner.status()!;
+    expect(status).toMatchObject({ withRemoteResources: 2, withPossiblePixels: 1, top: [], levels: { safe: 2 } });
+    expect(status.previews.map(p => p.privacy)).toEqual(['pixel', 'remote']);
+    expect(JSON.stringify(status)).not.toContain('pixel.example');
+    const result = await scanner.preview(ids()[0]!);
+    if (!result.ok) throw new Error('preview unavailable');
+    expect(result.warnings).toEqual([]);
+    expect(result.privacy).toHaveLength(2);
+    expect(result.resources).toMatchObject([
+      { host: 'images.example', suspected: false },
+      { host: 'pixel.example', suspected: true, width: 1, height: 1 },
+    ]);
+    expect(JSON.stringify(result.privacy)).toContain('pixel.example');
+    expect(JSON.stringify(result)).not.toMatch(/open\.gif|synthetic-only/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(requested().every(url => url.origin === location.origin &&
+      url.searchParams.get('_action') === 'viewsource')).toBe(true);
+    fetchMock.mockResolvedValueOnce(mail('Newsletter - repeated small image', 'Plain text only'));
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, privacy: [] });
+    pixel.classList.remove('unread');
+    expect(scanner.status()).toMatchObject({ withRemoteResources: 1, withPossiblePixels: 0 });
+  });
+
   it('coalesces simultaneous reads and rejects expired sessions, unknown IDs and mismatched source', async () => {
     tbody().append(row('1', 'Shared subject'));
     scanner.setEnabled(true);

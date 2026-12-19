@@ -5,6 +5,10 @@ import { bindPreviews } from '../src/popup/preview';
 import { summarizeList } from '../src/platforms/list-status';
 import { PREVIEW_REQUEST, type PreviewResponse } from '../src/platforms/messages';
 import { createBadge, setBadge } from '../src/ui/badge';
+import { renderVerdict } from '../src/ui/render';
+import { analyzeEml } from '../src/core/engine';
+import { inspectHtml } from '../src/core/parse/html';
+import { loadFixture } from './helpers';
 
 const send = vi.fn();
 const query = vi.fn();
@@ -87,4 +91,69 @@ it('keeps a capped low-score badge distinct from an all-clear result', () => {
   setBadge(badge, {kind:'done', partial: true, verdict:{score:0, level:'safe', signals:[], authChecked:false}});
   expect(badge.shadowRoot?.querySelector('.b')?.textContent).toBe('0*');
   expect(badge.title).not.toContain('安全');
+});
+
+it('shows privacy separately in the reader and the full result, including at score zero', async () => {
+  const verdict = await analyzeEml(loadFixture('privacy/possible-pixel.eml'));
+  expect(verdict.score).toBe(0);
+  const root = document.createElement('div');
+  renderVerdict(root, verdict);
+  const section = root.querySelector('.privacy')!;
+  expect(section.textContent).toContain('隱私');
+  expect(section.textContent).toContain('外部資源 2 個');
+  expect(section.textContent).toContain('疑似追蹤像素 1 個');
+  expect(section.textContent).toContain('pixel.example');
+  expect(section.textContent).toContain('無法確認資源是否已載入');
+  expect(root.querySelector('.pts')).toBeNull();
+  expect(root.querySelector('img, a, iframe, style, script')).toBeNull();
+
+  const status = summarizeList([{
+    previewId: 'mail', subject: 'Newsletter', state: {kind: 'done', partial: false, verdict},
+  }], true, 'INBOX');
+  update(10, status);
+  expect(buttons()[0]!.textContent).toContain('疑似追蹤像素');
+  send.mockResolvedValue({ ...reply('Newsletter'), privacy: verdict.signals });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('.privacy')?.textContent).toBe(section.textContent));
+  expect(reader().textContent).not.toMatch(/synthetic-only|open\.gif/);
+  expect(reader().querySelector('img, a, iframe, style, script')).toBeNull();
+});
+
+it('marks individual resources sharing a host and promotes a repeated hidden source', async () => {
+  const { privacy } = inspectHtml(`
+    <img src="//same.example/logo" width="100" height="50">
+    <img src="//same.example/secret?id=private" width="2" height="2">
+    <img src="//same.example/repeated">
+    <div hidden><img src="//same.example/repeated"></div>`);
+  send.mockResolvedValue({ ...reply('Newsletter'), privacy: [{ title: '外部資源 3 個' }], resources: privacy.resources });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelectorAll('.resources li')).toHaveLength(3));
+  const rows = [...reader().querySelectorAll('.resources li')];
+  expect(rows[0]!.textContent).toContain('#2 圖片疑似追蹤像素same.example · 2 × 2 px');
+  expect(rows[1]!.textContent).toContain('#3 圖片疑似追蹤像素same.example · 已隱藏');
+  expect(rows[2]!.textContent).toContain('#1 圖片same.example · 100 × 50 px');
+  expect(rows[2]!.classList.contains('suspected')).toBe(false);
+  expect(reader().querySelectorAll('.suspected')).toHaveLength(2);
+  expect(reader().querySelector('img, a, iframe, style, script')).toBeNull();
+  expect(reader().textContent).not.toMatch(/secret|private|repeated/);
+  back().click();
+  expect(reader().querySelector('.resources')).toBeNull();
+});
+
+it('preserves privacy in a crowded tooltip, then clears it on badge reuse', async () => {
+  const badge = createBadge();
+  const verdict = await analyzeEml(loadFixture('privacy/possible-pixel.eml'));
+  const reasons = [1, 2, 3, 4].map(n => ({
+    id: 'sender.' + n, category: 'sender' as const, points: 2, title: 'Reason ' + n,
+  }));
+  setBadge(badge, {kind: 'done', partial: false, verdict: {
+    ...verdict, score: 8, level: 'danger', signals: [...reasons, ...verdict.signals],
+  }});
+  expect(badge.title).toContain('Reason 3');
+  expect(badge.title).not.toContain('Reason 4');
+  expect(badge.title.match(/疑似追蹤像素/g)).toHaveLength(1);
+  expect(badge.shadowRoot?.textContent).toContain('隱私');
+  setBadge(badge, {kind:'pending'});
+  expect(badge.title).not.toContain('隱私');
+  expect(badge.shadowRoot?.textContent).not.toContain('隱私');
 });

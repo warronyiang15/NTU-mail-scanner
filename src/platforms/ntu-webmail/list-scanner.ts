@@ -2,6 +2,7 @@ import { DEFAULT_CONFIG } from '../../core/config';
 import { analyzeMailDetailed } from '../../core/engine';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview } from '../../core/preview';
+import { isPrivacySignal } from '../../core/checks/privacy';
 import { createBadge, setBadge } from '../../ui/badge';
 import { summarizeList, type ListEntry, type ListStatus } from '../list-status';
 import type { PreviewResponse } from '../messages';
@@ -226,7 +227,8 @@ export function createListScanner(): ListScanner | null {
     const titles = verdict.signals.filter(s => s.points > 0).map(s => s.title.slice(0, 160));
     const warnings = [...new Set(titles)].slice(0, 20);
     const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0);
-    return { ok: true, preview, warnings };
+    const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
+    return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources };
   }
 
   return {

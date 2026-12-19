@@ -1,0 +1,13 @@
+From: Campus Newsletter <newsletter@updates.example>
+To: Reader <reader@example.org>
+Subject: Newsletter - repeated small image
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>這封測試信含有一張標誌圖片，以及重複出現的 1 × 1 圖片。</p>
+<img src="https://images.example/logo.png" alt="Logo" width="160" height="40">
+<img src="https://pixel.example/open.gif?ref=synthetic-only" width="1" height="1" alt="">
+<img src="https://pixel.example/open.gif?ref=synthetic-only" style="display:none" alt="">
+</body></html>

@@ -1,4 +1,5 @@
 import { SCORING } from '../core/score';
+import { isPrivacySignal, PIXEL_ID } from '../core/checks/privacy';
 import type { Level } from '../core/types';
 import type { BadgeState } from '../ui/badge';
 
@@ -27,9 +28,11 @@ export interface ListStatus {
   unverified: number;
   /** Completed scans with incomplete source or analysis coverage */
   partial: number;
+  withRemoteResources: number;
+  withPossiblePixels: number;
   /** Highest-scoring mails at "caution" or above, at most 5 */
   top: Array<{ subject: string; score: number; level: Level }>;
-  previews: Array<{ id: string; subject: string; level: Level; partial: boolean }>;
+  previews: Array<{ id: string; subject: string; level: Level; partial: boolean; privacy?: 'remote' | 'pixel' }>;
 }
 
 /** Summarize the entries of the mails on screen (undefined = not scanned yet). */
@@ -50,6 +53,8 @@ export function summarizeList(
     levels: { safe: 0, caution: 0, danger: 0 },
     unverified: 0,
     partial: 0,
+    withRemoteResources: 0,
+    withPossiblePixels: 0,
     top: [],
     previews: [],
   };
@@ -70,7 +75,14 @@ export function summarizeList(
     status.scanned++;
     status.levels[v.level]++;
     if (e.state.partial) status.partial++;
-    if (e.previewId) status.previews.push({ id: e.previewId, subject, level: v.level, partial: e.state.partial });
+    const remote = v.signals.some(isPrivacySignal);
+    const pixel = v.signals.some(s => s.id === PIXEL_ID);
+    if (remote) status.withRemoteResources++;
+    if (pixel) status.withPossiblePixels++;
+    if (e.previewId) status.previews.push({
+      id: e.previewId, subject, level: v.level, partial: e.state.partial,
+      privacy: pixel ? 'pixel' : remote ? 'remote' : undefined,
+    });
     if (!v.authChecked) status.unverified++;
     if (v.score >= SCORING.thresholds.caution) risky.push({ subject, score: v.score, level: v.level });
   }

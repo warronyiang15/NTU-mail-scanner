@@ -1,7 +1,7 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
 import { DEFAULT_CONFIG } from './config';
-import type { MailWithHtml } from './parse/html';
+import { inspectHtml, type MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
 import { scoreSignals } from './score';
 import type { Check, Config, ParsedMail, Signal, Verdict } from './types';
@@ -20,6 +20,9 @@ export function analyzeMailDetailed(
   const ctx = { config };
   const signals: Signal[] = [];
   const coverage: Analysis['coverage'] = [];
+  if (mail.html && !mail.htmlInfo) {
+    mail = { ...mail, htmlInfo: inspectHtml(mail.html) };
+  }
   if (mail.source === 'dom') coverage.push('dom-only');
   if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
   for (const check of checks) {

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { analyzeEml, analyzeMail, analyzeMailDetailed } from '../src/core/engine';
 import { createMail } from '../src/core/parse/mail';
+import { MAX_HTML_ITEMS } from '../src/core/parse/html-limits';
 import type { Check } from '../src/core/types';
 import { loadFixture, TEST_CONFIG } from './helpers';
 
@@ -24,6 +25,19 @@ describe('analyzeEml', () => {
 });
 
 describe('analyzeMail', () => {
+  it('keeps early privacy findings and reports the resource limit for a direct HTML caller', () => {
+    const html = '<img hidden src="//pixel.example/p">' +
+      Array.from({ length: MAX_HTML_ITEMS }, (_, i) => `<img src="//images.example/${i}">`).join('');
+    const mail = createMail({ source: 'eml', html });
+    const { coverage, verdict } = analyzeMailDetailed(mail, TEST_CONFIG);
+    expect(coverage).toEqual(['analysis-limit']);
+    expect(verdict.score).toBe(0);
+    expect(verdict.signals).toContainEqual(expect.objectContaining({
+      id: 'content.possible-pixel', evidence: 'pixel.example',
+    }));
+    expect(mail).not.toHaveProperty('htmlInfo');
+  });
+
   it('keeps going when one check throws', () => {
     const broken: Check = () => {
       throw new Error('boom');

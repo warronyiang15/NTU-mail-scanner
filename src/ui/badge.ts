@@ -1,5 +1,6 @@
+import { PIXEL_ID } from '../core/checks/privacy';
 import type { Verdict } from '../core/types';
-import { LEVEL_TEXT } from './render';
+import { describeVerdict } from './render';
 
 /** State of the small score badge shown next to a mail in the message list. */
 export type BadgeState =
@@ -47,13 +48,15 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   }
 
   const v = state.verdict;
-  const incomplete = state.partial && v.level === 'safe';
+  const { privacy, reasons, incomplete, label } = describeVerdict(v, state.partial);
   b.className = 'b ' + (incomplete ? 'pending' : v.level);
-  b.textContent = String(v.score) + (state.partial ? '*' : '');
+  const pixel = privacy.some(s => s.id === PIXEL_ID);
+  b.textContent = String(v.score) + (state.partial ? '*' : '') + (pixel ? ' · 隱私' : '');
   host.title = [
-    `NTU Mail Scanner：${v.score}/10 ${incomplete ? '部分結果' : LEVEL_TEXT[v.level]}`,
+    `NTU Mail Scanner：${v.score}/10 ${label}`,
     ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
-    ...v.signals.slice(0, 3).map((s) => `• ${s.title}`),
+    ...reasons.slice(0, 3).map((s) => `• ${s.title}`),
+    ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · '), '無法確認資源是否已載入。'] : []),
     ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),
   ].join('\n');
 }

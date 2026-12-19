@@ -1,4 +1,6 @@
 import type { ListStatus } from '../platforms/list-status';
+import type { ResourceInfo } from '../core/parse/html-privacy';
+import { privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
 
 type Entry = ListStatus['previews'][number];
@@ -14,6 +16,25 @@ function line(tag: string, text: string, cls = ''): HTMLElement {
   node.textContent = text;
   node.className = cls;
   return node;
+}
+
+function resourceList(resources: ResourceInfo[]) {
+  const labels = { image: '圖片', srcset: '候選圖片', background: '背景圖' };
+  const list = line('ol', '', 'resources');
+  list.setAttribute('aria-label', '外部資源明細');
+  const entries = resources.map((resource, i) => ({ ...resource, number: i + 1 }));
+  entries.sort((a, b) => Number(b.suspected) - Number(a.suspected));
+  for (const { number, host, kind, width, height, hidden, suspected } of entries) {
+    const item = line('li', '', suspected ? 'suspected' : '');
+    const heading = line('div', '', 'resource-heading');
+    heading.append(line('span', `#${number} ${labels[kind]}`));
+    if (suspected) heading.append(line('strong', '疑似追蹤像素'));
+    item.append(heading, line('bdi', host || '主機名稱過長'));
+    if (width !== undefined || height !== undefined) item.append(` · ${width ?? '?'} × ${height ?? '?'} px`);
+    if (hidden) item.append(' · 已隱藏');
+    list.append(item);
+  }
+  return list;
 }
 
 /** The reader and its trigger buttons live outside the frequently replaced status area. */
@@ -58,6 +79,12 @@ export function bindPreviews() {
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));
     for (const warning of warnings) content.append(line('p', warning, 'notice'));
+    if (response.privacy?.length) {
+      const resources = response.resources;
+      const section = privacySection(resources?.length ? response.privacy.map(({ title }) => ({ title })) : response.privacy);
+      if (resources?.length) section.insertBefore(resourceList(resources), section.lastElementChild);
+      content.append(section);
+    }
     content.append(line('h2', '純文字摘錄'), line('div', preview.text || '（無可預覽的文字）', 'excerpt'));
     if (preview.alternateText) {
       content.append(line('h2', 'HTML 轉文字摘錄'), line('div', preview.alternateText, 'excerpt'));
@@ -108,6 +135,9 @@ export function bindPreviews() {
         button.title = entry.subject || '（無主旨）';
         button.append(line('span', labels[entry.level], 'chip ' + entry.level),
           line('span', button.title, 'subject'));
+        if (entry.privacy) {
+          button.append(line('span', entry.privacy === 'pixel' ? '疑似追蹤像素' : '外部資源', 'privacy-tag small'));
+        }
         if (entry.partial) button.append(line('span', '部分', 'muted small'));
         button.append(line('span', '預覽', 'action'));
         button.addEventListener('click', () => void open(tabId, entry));

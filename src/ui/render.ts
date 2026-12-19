@@ -1,4 +1,5 @@
-import type { Level, Verdict } from '../core/types';
+import { isPrivacySignal } from '../core/checks/privacy';
+import type { Level, Signal, Verdict } from '../core/types';
 
 /**
  * Result panel.
@@ -13,6 +14,19 @@ export const LEVEL_TEXT: Record<Level, string> = {
   danger: '危險',
 };
 
+export function describeVerdict(verdict: Verdict, partial: boolean) {
+  const privacy: Signal[] = [];
+  const reasons: Signal[] = [];
+  for (const signal of verdict.signals) {
+    (isPrivacySignal(signal) ? privacy : reasons).push(signal);
+  }
+  const incomplete = partial && verdict.level === 'safe';
+  let label = LEVEL_TEXT[verdict.level];
+  if (incomplete) label = '部分結果';
+  else if (privacy.length && verdict.level === 'safe') label = '風險分數低';
+  return { privacy, reasons, incomplete, label };
+}
+
 const STYLE = `
   :host { all: initial; }
   .panel { font: 14px/1.5 system-ui, "Noto Sans TC", sans-serif; border-radius: 8px;
@@ -26,6 +40,8 @@ const STYLE = `
   ul { margin: 6px 0 0; padding-left: 18px; }
   .pts { font-variant-numeric: tabular-nums; color: #57606a; margin-left: 4px; }
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
+  .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; overflow-wrap: anywhere; }
+  .privacy small { display: block; color: #57606a; margin-top: 4px; }
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -44,14 +60,26 @@ export function createPanelRoot(host: HTMLElement): ShadowRoot {
   return root;
 }
 
+export function privacySection(findings: Pick<Signal, 'title' | 'evidence'>[]): HTMLElement {
+  const section = el('section', 'privacy');
+  section.append(el('strong', '', '隱私'));
+  for (const { title, evidence } of findings) {
+    const row = el('div', '', title);
+    if (evidence) row.append(' · ', el('bdi', '', evidence));
+    section.append(row);
+  }
+  section.append(el('small', '', '僅依信件原始碼判斷，無法確認資源是否已載入。'));
+  return section;
+}
+
 /** Render the verdict into root (replacing any previous panel). */
 export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, partial = false): void {
   root.querySelector('.panel')?.remove();
 
-  const incomplete = partial && verdict.level === 'safe';
+  const { privacy, reasons, incomplete, label } = describeVerdict(verdict, partial);
   const panel = el('div', `panel ${incomplete ? 'partial' : verdict.level}`);
   const head = el('div', 'head');
-  head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', incomplete ? '部分結果' : LEVEL_TEXT[verdict.level]));
+  head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', label));
   panel.append(head);
 
   if (partial) panel.append(el('p', 'warn', '⚠ 掃描不完整，部分內容或規則未檢查。'));
@@ -59,9 +87,9 @@ export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, 
     panel.append(el('p', 'warn', '⚠ 未驗證寄件者：拿不到收信伺服器的 SPF/DKIM/DMARC 結果'));
   }
 
-  if (verdict.signals.length > 0) {
+  if (reasons.length > 0) {
     const ul = el('ul');
-    for (const s of verdict.signals) {
+    for (const s of reasons) {
       const li = el('li', '', s.title);
       li.append(el('span', 'pts', s.points > 0 ? `+${s.points}` : `${s.points}`));
       if (s.evidence) li.append(el('span', 'ev', s.evidence));
@@ -69,6 +97,7 @@ export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, 
     }
     panel.append(ul);
   }
+  if (privacy.length) panel.append(privacySection(privacy));
 
   root.append(panel);
 }

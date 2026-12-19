@@ -1,0 +1,11 @@
+From: Campus Newsletter <newsletter@updates.example>
+To: Reader <reader@example.org>
+Subject: Newsletter - remote logo only
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>一般電子報的外部標誌圖片。</p>
+<img src="https://images.example/logo.png" alt="Logo" width="160" height="40">
+</body></html>

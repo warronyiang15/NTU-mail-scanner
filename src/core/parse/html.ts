@@ -1,6 +1,8 @@
 import { Parser } from 'htmlparser2';
 import type { Link, ParsedMail } from '../types';
 import { hostOf } from '../util/domain';
+import { MAX_CSS_LENGTH, MAX_HTML_BYTES, MAX_HTML_DEPTH, MAX_HTML_ITEMS, MAX_HTML_URL_LENGTH } from './html-limits';
+import { createHtmlPrivacyReader, type HtmlPrivacy } from './html-privacy';
 
 const BLOCKS = new Set(['p', 'div', 'br', 'li', 'tr', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const OMIT = new Set(['head', 'script', 'style', 'template', 'title', 'noscript']);
@@ -13,6 +15,7 @@ interface HtmlInfo {
   anchors: Link[];
   active: boolean;
   limited: boolean;
+  privacy: HtmlPrivacy;
 }
 
 // Extra transient information from parseEml. Existing checks and DOM mail keep the ParsedMail contract.
@@ -30,12 +33,18 @@ export function inspectHtml(html: string): HtmlInfo {
   let anchor: Link | undefined;
   let depth = 0;
   let hiddenAt = 0;
+  let concealedAt = 0;
+  const visibility: Array<{ depth: number; hidden: boolean }> = [];
+  let inertAt = 0;
+  let styleAt = 0;
+  let stylesheet = '';
   let active = false;
   let limited = false;
+  const resources = createHtmlPrivacyReader();
 
   const parser = new Parser({
     onopentag(tag, attrs) {
-      if (++depth > 128) {
+      if (++depth > MAX_HTML_DEPTH) {
         limited = true;
         parser.pause();
         return;
@@ -46,9 +55,25 @@ export function inspectHtml(html: string): HtmlInfo {
           /^javascript:/i.test(value.replace(/[\t\n\r]/g, '').trimStart())),
       )) active = true;
 
+      let hidden = false;
+      if (!inertAt) {
+        if (tag === 'template' || tag === 'noscript') {
+          inertAt = depth;
+        } else {
+          const inheritedVisibility = visibility.at(-1)?.hidden ?? false;
+          const flags = resources.element(tag, attrs, concealedAt !== 0, inheritedVisibility);
+          hidden = flags.hidden;
+          if (flags.visibilityHidden !== inheritedVisibility) visibility.push({ depth, hidden: flags.visibilityHidden });
+          if (!concealedAt && flags.hidesSubtree) concealedAt = depth;
+          if (tag === 'style' && (!attrs.type || attrs.type.trim().toLowerCase() === 'text/css')) {
+            styleAt = depth;
+            stylesheet = '';
+          }
+        }
+      }
+
       if (hiddenAt) return;
-      if (OMIT.has(tag) || Object.hasOwn(attrs, 'hidden') ||
-          /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? '')) {
+      if (OMIT.has(tag) || hidden) {
         hiddenAt = depth;
         return;
       }
@@ -59,7 +84,7 @@ export function inspectHtml(html: string): HtmlInfo {
       const href = attrs.href?.trim();
       if ((tag === 'a' || tag === 'area') && href) {
         unlinked.push(' ');
-        if (href.length > 4096 || anchors.length >= 512) {
+        if (href.length > MAX_HTML_URL_LENGTH || anchors.length >= MAX_HTML_ITEMS) {
           limited = true;
           return;
         }
@@ -69,6 +94,11 @@ export function inspectHtml(html: string): HtmlInfo {
       }
     },
     ontext(text) {
+      if (styleAt) {
+        const remaining = MAX_CSS_LENGTH - stylesheet.length;
+        stylesheet += text.slice(0, remaining);
+        if (text.length > remaining) limited = true;
+      }
       if (hiddenAt) return;
       parts.push(text);
       if (anchor) anchor.text += text;
@@ -83,14 +113,21 @@ export function inspectHtml(html: string): HtmlInfo {
         anchor.text = anchor.text.trim();
         anchor = undefined;
       }
+      if (styleAt === depth) {
+        resources.stylesheet(stylesheet);
+        stylesheet = '';
+        styleAt = 0;
+      }
+      if (concealedAt === depth) concealedAt = 0;
+      if (visibility.at(-1)?.depth === depth) visibility.pop();
+      if (inertAt === depth) inertAt = 0;
       if (hiddenAt === depth) hiddenAt = 0;
       depth--;
     },
   });
   // Bound decoded input even when the full-message view fetched a larger source.
-  const budget = 256 * 1024;
-  if (html.length > budget / 3) {
-    const prefix = new Uint8Array(budget);
+  if (html.length > MAX_HTML_BYTES / 3) {
+    const prefix = new Uint8Array(MAX_HTML_BYTES);
     const { read } = new TextEncoder().encodeInto(html, prefix);
     if (read < html.length) {
       limited = true;
@@ -99,7 +136,8 @@ export function inspectHtml(html: string): HtmlInfo {
   }
   parser.end(html);
   const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
-  return { text, unlinkedText: unlinked.join(''), anchors, active, limited };
+  const privacy = resources.finish();
+  return { text, unlinkedText: unlinked.join(''), anchors, active, ...privacy, limited: limited || privacy.limited };
 }
 
 /** Decode a text fragment without interpreting literal angle brackets as markup. */
