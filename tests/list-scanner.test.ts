@@ -96,7 +96,7 @@ describe('unread pre-scan', () => {
     expect(JSON.stringify(filesOnly)).not.toContain('未加密的 HTTP');
   });
 
-  it('distinguishes an ordinary ZIP header from a verdict about the contents', async () => {
+  it('distinguishes an ordinary ZIP directory from a verdict about the contents', async () => {
     const source = new TextDecoder().decode(loadFixture('attachments/ordinary-zip.eml'));
     fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
     tbody().append(row('1', 'Ordinary ZIP'));
@@ -104,10 +104,42 @@ describe('unread pre-scan', () => {
     await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(1));
     const title = tbody().querySelector(BADGE)?.getAttribute('title');
     expect(title).toContain('0/10 風險分數低');
-    expect(title).toContain('未檢查封裝檔案的內部內容');
+    expect(title).toContain('僅檢查壓縮檔目錄，未檢查檔案內容');
     expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, preview: {
-      filenames: ['archive.zip'], attachmentNotes: [['未檢查封裝檔案的內部內容']],
+      filenames: ['archive.zip'], attachmentNotes: [['僅檢查壓縮檔目錄，未檢查檔案內容']],
     } });
+  });
+
+  it('keeps ZIP findings in the preview only while attachment scanning is enabled', async () => {
+    const source = new TextDecoder().decode(loadFixture('archives/later-shortcut.eml'));
+    fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
+    tbody().append(row('1', 'Later shortcut'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.top[0]?.score).toBe(8));
+    expect(tbody().querySelector(BADGE)?.getAttribute('title')).toContain('捷徑');
+    expect(JSON.stringify(scanner.status())).not.toContain('report.pdf');
+    const id = ids()[0]!;
+    const response = await scanner.preview(id);
+    expect(response).toMatchObject({ ok: true, warnings: [], preview: {
+      partial: false, filenames: ['package.zip'], archiveFindings: [[{ name: 'report.pdf.v2.LnK' }]],
+    } });
+    scanner.setEnabled(true, { linkScan: true, attachmentScan: false });
+    expect(await scanner.preview(id)).toEqual({ ok: false, error: 'stale' });
+    await vi.waitFor(() => expect(scanner.status()?.levels.safe).toBe(1));
+    expect(JSON.stringify(await scanner.preview(ids()[0]!))).not.toMatch(/archiveFindings|report.pdf/);
+  });
+
+  it('withholds ZIP directory claims if the unread source hits its cap', async () => {
+    const source = new TextDecoder().decode(loadFixture('archives/later-shortcut.eml')) + '\n' + 'a'.repeat(256 * 1024);
+    fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
+    tbody().append(row('1', 'Later shortcut'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.partial).toBe(1));
+    expect(tbody().querySelector(BADGE)?.getAttribute('title')).toContain('無法完整檢查目錄');
+    const response = await scanner.preview(ids()[0]!);
+    expect(response).toMatchObject({ ok: true, preview: { partial: true, filenames: ['package.zip'] } });
+    expect(JSON.stringify(response)).not.toMatch(/archiveFindings|report.pdf/);
+    expect((await analyzeEml(source)).score).toBe(8);
   });
 
   it('scans only the eligible unread rows, keeps status passive and reuses completed results after rerender or read-state changes', async () => {

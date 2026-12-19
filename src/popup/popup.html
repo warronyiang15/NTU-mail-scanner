@@ -58,6 +58,8 @@
       #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
       #reader ul { padding-left: 18px; }
       #reader li small { display: block; color: #784500; }
+      #reader .members { border-left: 2px solid var(--caution); padding-left: 20px; max-height: 196px; overflow: auto; }
+      #reader .members li { margin: 6px 0; }
       #reader .file-suffix { display: block; color: var(--muted); font-size: 12px; }
       #reader .resources { margin: 7px 0; padding: 0; list-style: none; max-height: 186px; overflow-y: auto; }
       .resources li { padding: 5px 8px; background: white; border-radius: 4px; color: var(--muted); font-size: 12px; }
@@ -131,7 +133,7 @@
           <input type="checkbox" id="opt-attachments" />
           <span>
             <b>附件掃描</b>
-            <small>在本機比對檔名、宣告類型與檔頭。不開啟或上傳附件，無法確認是否含有病毒。</small>
+            <small>在本機比對檔名、宣告類型與檔頭，並檢查 ZIP 目錄。不解壓縮或上傳附件，無法確認是否含有病毒。</small>
           </span>
         </label>
       </section>

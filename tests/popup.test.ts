@@ -11,6 +11,7 @@ import { parseEml } from '../src/core/parse/mime';
 import { buildPreview } from '../src/core/preview';
 import { inspectHtml } from '../src/core/parse/html';
 import { loadFixture, TEST_CONFIG } from './helpers';
+import { zipFixture } from './archive-fixture';
 
 const send = vi.fn();
 const query = vi.fn();
@@ -93,6 +94,29 @@ it('isolates spoofed filenames and logical suffixes in previews and verdict evid
     expect(root.querySelector('bdi')?.textContent).toBe('<img>הערות[RLO].m[ZWSP]si');
     expect(root.querySelector('.file-suffix > bdi[dir="ltr"]')?.textContent).toBe('.msi');
     expect(root.textContent).not.toMatch(/[\p{Bidi_Control}\u200b]/u);
+  }
+});
+
+it('isolates member warnings under the correct ZIP without rendering paths, markup or raw controls', async () => {
+  const mail = await parseEml(loadFixture('archives/ordinary.eml'), TEST_CONFIG);
+  const content = zipFixture([{ name: 'private/<img>\u202e.MsI' }, { name: 'folder/second.pdf.lnk' }]);
+  mail.attachments.push({ filename: 'second.zip', mimeType: 'application/zip', content, size: content.length });
+  const result = analyzeMailDetailed(mail);
+  const panel = document.createElement('div');
+  renderAnalysis(panel, result);
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, false, result), warnings: [] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('.members')).toBeTruthy());
+  for (const root of [reader(), panel.querySelector('.files')!]) {
+    expect(root.querySelectorAll('.members')).toHaveLength(1);
+    const members = root.querySelector('.members')!;
+    expect(members.parentElement!.querySelector('bdi')?.textContent).toBe('second.zip');
+    expect(members.querySelectorAll('li')).toHaveLength(2);
+    expect(members.querySelector('bdi')?.textContent).toBe('<img>[RLO].MsI');
+    expect(members.querySelector('.file-suffix bdi')?.textContent).toBe('.msi');
+    expect(members.textContent).toMatch(/安裝.*方向.*捷徑.*多重副檔名/);
+    expect(root.textContent).not.toMatch(/private|folder|\p{Bidi_Control}/u);
+    expect(root.querySelector('img, a, script')).toBeNull();
   }
 });
 

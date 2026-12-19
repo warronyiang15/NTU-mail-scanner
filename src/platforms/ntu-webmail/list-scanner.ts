@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../../core/config';
 import { scanMail } from '../../core/engine';
 import { parseEml } from '../../core/parse/mime';
-import { buildPreview } from '../../core/preview';
+import { buildPreview, containerNotice } from '../../core/preview';
 import { isPrivacySignal } from '../../core/checks/privacy';
 import { createBadge, setBadge } from '../../ui/badge';
 import { summarizeList, type ListEntry, type ListStatus } from '../list-status';
@@ -181,13 +181,13 @@ export function createListScanner(): ListScanner | null {
       const raw = await fetchRawMail({ uid: job.uid, mbox: job.mbox, action: 'list' }, { maxBytes: MAX_BYTES });
       if (!isCurrent(job)) return;
       if (raw) {
-        const mail = await parseEml(raw, DEFAULT_CONFIG);
+        const mail = await parseEml(raw, DEFAULT_CONFIG, { sourceCapped: raw.byteLength >= MAX_BYTES });
         if (!isCurrent(job)) return;
         if (rowShowsSubject(job.subjectText, mail.subject)) {
           const { verdict, coverage, disabled, attachments } = scanMail(mail, policy);
-          const partial = raw.byteLength >= MAX_BYTES || coverage.length > 0;
-          const embeddedContentUninspected = attachments.some(item => item.embeddedContentUninspected);
-          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, embeddedContentUninspected } };
+          const partial = coverage.length > 0;
+          const containerNotices = [...new Set(attachments.map(containerNotice).filter(Boolean))];
+          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, containerNotices } };
         } else {
           entry = errorEntry('無法確認下載到的是這封信');
         }
@@ -220,7 +220,7 @@ export function createListScanner(): ListScanner | null {
     const raw = await fetchRawMail({ uid: job.uid, mbox: job.mbox, action: 'list' }, { maxBytes: MAX_BYTES });
     if (!isCurrent(job)) return { ok: false, error: 'stale' };
     if (!raw) return { ok: false, error: 'failed' };
-    const mail = await parseEml(raw, DEFAULT_CONFIG);
+    const mail = await parseEml(raw, DEFAULT_CONFIG, { sourceCapped: raw.byteLength >= MAX_BYTES });
     if (!isCurrent(job) || mail.subject !== entry.subject || !rowShowsSubject(job.subjectText, mail.subject)) {
       return { ok: false, error: 'stale' };
     }
@@ -228,9 +228,9 @@ export function createListScanner(): ListScanner | null {
     // Warnings must describe these bytes, even if the earlier scan was incomplete.
     const result = scanMail(mail, policy);
     const { verdict, coverage } = result;
-    const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0, result);
+    const preview = buildPreview(mail, coverage.length > 0, result);
     const shown = new Set(result.attachments.slice(0, preview.filenames.length).flatMap(item => item.signals));
-    const titles = verdict.signals.filter(s => !shown.has(s) && (s.points > 0 || s.category === 'link'));
+    const titles = verdict.signals.filter(s => !shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment'));
     const warnings = [...new Set(titles.map(s => s.title.slice(0, 160)))].slice(0, 20);
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources };

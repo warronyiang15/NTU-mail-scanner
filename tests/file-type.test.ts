@@ -140,7 +140,7 @@ describe('signature comparison against both declarations', () => {
 
   it('labels uninspected archive contents separately from its outer format and flag', () => {
     expect(inspect('notes.zip', 'application/x-zip-compressed', zip())).toMatchObject({
-      coverage: [], signals: [], items: [{ embeddedContentUninspected: true }],
+      coverage: ['unavailable-bytes'], signals: [], items: [{ embeddedContentUninspected: true }],
     });
     expect(inspect('', 'application/octet-stream', zip(1))).toMatchObject({
       signals: [expect.objectContaining({ id: 'attachment.encrypted-zip', points: 3 })],

@@ -1,0 +1,21 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Nested archive
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="local-sample"
+
+--local-sample
+Content-Type: text/plain; charset=UTF-8
+
+Local test of ZIP directory inspection.
+--local-sample
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="outer.zip"
+
+UEsDBBQAAAAIAAAAIVywvkCIggAAAAQBAAAJAAAAbm90ZXMuemlwC/BmZhFhgADFmFwBBQVeIAuE
+OYE4L78ktVivpKLENzW1JDMvXQEsEICiZ8tes2pBIAuEhYG4KLUgv6ikWL+4NDc3sahSL7m4zLMk
+NVfHOb80r4QrJLW4RMc4wJuRSYQZt70w0MDIgOwKdG3oViO0mWB3SIA3KxtIARMQVgDpMrByAFBL
+AQIUAxQAAAAIAAAAIVywvkCIggAAAAQBAAAJAAAAAAAAAAAAAACAAQAAAABub3Rlcy56aXBQSwUG
+AAAAAAEAAQA3AAAAqQAAAAAA
+--local-sample--

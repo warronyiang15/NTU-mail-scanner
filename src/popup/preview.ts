@@ -83,7 +83,7 @@ export function bindPreviews() {
     if (preview.domains?.length) content.append(domainList(preview.domains));
     if (preview.filenames.length) {
       content.append(line('h2', '附件名稱'),
-        attachmentList(preview.filenames, preview.attachmentNotes ?? [], preview.attachmentSuffixes ?? []));
+        attachmentList(preview.filenames, preview.attachmentNotes ?? [], preview.attachmentSuffixes ?? [], preview.archiveFindings));
     }
     if (response.privacy?.length) {
       const resources = response.resources;

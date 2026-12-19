@@ -19,7 +19,7 @@ interface HtmlInfo {
 }
 
 // Extra transient information from parseEml. Existing checks and DOM mail keep the ParsedMail contract.
-export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo };
+export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo; sourceCapped?: boolean };
 
 function webLink(href: string, text: string): Link {
   return { href, text, host: classifyTarget(href).host };

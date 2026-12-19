@@ -1,5 +1,6 @@
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
+import type { ArchiveFinding } from '../core/checks/attachments';
 import { attachmentNotes } from '../core/preview';
 import type { Level, Signal, Verdict } from '../core/types';
 
@@ -54,6 +55,7 @@ const STYLE = `
   .files summary { cursor: pointer; font-weight: 600; }
   .files li { margin: 5px 0; }
   .files small { display: block; color: #784500; }
+  .members { border-left: 2px solid #c98a00; padding-left: 22px; max-height: 240px; overflow: auto; }
   .file-suffix { display: block; color: #57606a; font-size: 12px; }
 `;
 
@@ -93,7 +95,7 @@ function attachmentSuffix(suffix: string): HTMLElement {
   return label;
 }
 
-export function attachmentList(names: string[], notes: string[][], suffixes: string[]) {
+export function attachmentList(names: string[], notes: string[][], suffixes: string[], archives?: ArchiveFinding[][]) {
   const list = el('ul');
   names.forEach((name, i) => {
     const row = el('li');
@@ -101,6 +103,19 @@ export function attachmentList(names: string[], notes: string[][], suffixes: str
     const suffix = suffixes[i];
     if (suffix) row.append(attachmentSuffix(suffix));
     for (const note of notes[i] ?? []) row.append(el('small', '', note));
+    const members = archives?.[i];
+    if (members?.length) {
+      const details = el('ul', 'members');
+      details.setAttribute('aria-label', '壓縮檔內需留意的項目');
+      for (const member of members) {
+        const entry = el('li');
+        entry.append(el('bdi', '', member.name));
+        if (member.suffix) entry.append(attachmentSuffix(member.suffix));
+        for (const reason of member.reasons) entry.append(el('small', '', reason));
+        details.append(entry);
+      }
+      row.append(details);
+    }
     list.append(row);
   });
   return list;
@@ -126,7 +141,8 @@ export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis)
     const notes = result.attachments.map(attachmentNotes);
     files.open = notes.some(rows => rows.length > 0);
     files.append(el('summary', '', `附件明細（${notes.length}）`),
-      attachmentList(result.attachments.map(item => item.name), notes, result.attachments.map(item => item.suffix)));
+      attachmentList(result.attachments.map(item => item.name), notes, result.attachments.map(item => item.suffix),
+        result.attachments.map(item => item.archive?.findings ?? [])));
     panel.append(files);
   }
 }

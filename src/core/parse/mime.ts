@@ -18,7 +18,9 @@ function toBytes(content: ArrayBuffer | Uint8Array | string): Uint8Array {
 }
 
 /** Raw mail (.eml content) → ParsedMail */
-export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>): Promise<MailWithHtml> {
+export async function parseEml(
+  raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>, { sourceCapped = false } = {},
+): Promise<MailWithHtml> {
   const email = await PostalMime.parse(raw);
 
   const headers = email.headers.map((h) => ({ key: h.key, value: h.value }));
@@ -38,6 +40,7 @@ export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuths
 
   return {
     source: 'eml',
+    ...(sourceCapped ? { sourceCapped } : {}),
     from: flatten(email.from)[0] ?? null,
     replyTo: flatten(email.replyTo),
     to: flatten(email.to),

@@ -3,6 +3,7 @@ import { MAX_HTML_ITEMS, hasLinkAnalysisLimit } from './parse/html-limits';
 import { classifyTarget } from './util/target';
 import { parseAttachmentFilename } from './util/filename';
 import type { Analysis } from './engine';
+import type { ArchiveFinding } from './checks/attachments';
 
 /** Only this bounded, inert subset of the parsed message may cross into the popup. */
 export interface PreviewContent {
@@ -13,6 +14,7 @@ export interface PreviewContent {
   filenames: string[];
   attachmentSuffixes?: string[];
   attachmentNotes?: string[][];
+  archiveFindings?: ArchiveFinding[][];
   disabled?: Analysis['disabled'];
   partial: boolean;
   truncated: boolean;
@@ -21,12 +23,29 @@ export interface PreviewContent {
 const MAX_TEXT = 4000;
 const MAX_ITEMS = 20;
 
-export const EMBEDDED_NOTICE = '未檢查封裝檔案的內部內容';
+const archiveNotices = {
+  complete: '僅檢查壓縮檔目錄，未檢查檔案內容',
+  incomplete: '壓縮檔資料不足或格式異常，無法完整檢查目錄',
+  conflict: 'ZIP 目錄與檔頭資訊衝突或有重複項目，檢查不完整',
+  unsupported: '不支援此壓縮格式或編碼，無法完整檢查目錄',
+  limit: '已達壓縮檔檢查上限，部分項目未檢查',
+};
+
+export function containerNotice(item: Analysis['attachments'][number]): string {
+  if (item.archive) {
+    const notice = archiveNotices[item.archive.status];
+    return item.archive.nested ? notice + '。未檢查內層封裝檔案。' : notice;
+  }
+  return item.embeddedContentUninspected ? '未檢查封裝檔案的內部內容' : '';
+}
 
 export function attachmentNotes(item: Analysis['attachments'][number]): string[] {
-  const notes = item.signals.map(s => (s.id === 'attachment.signature-mismatch' && s.evidence
-    ? s.title + '（' + s.evidence + '）' : s.title).slice(0, 160));
-  if (item.embeddedContentUninspected) notes.push(EMBEDDED_NOTICE);
+  const notes = item.signals.filter(s => !s.member && s.id !== 'attachment.archive-conflict')
+    .map(s => (s.id === 'attachment.signature-mismatch' && s.evidence
+      ? s.title + '（' + s.evidence + '）' : s.title).slice(0, 160));
+  const notice = containerNotice(item);
+  if (notice) notes.push(notice);
+  if (item.archive?.checked) notes.push(`已核對 ${item.archive.checked} 個目錄項目`);
   return notes;
 }
 
@@ -80,8 +99,10 @@ export function buildPreview(mail: MailWithHtml, partial: boolean, analysis?: An
     filenames,
     ...(filenames.length ? { attachmentSuffixes } : {}),
     ...(items?.length ? { attachmentNotes: items.map(attachmentNotes) } : {}),
+    ...(items?.some(item => item.archive?.findings.length)
+      ? { archiveFindings: items.map(item => item.archive?.findings ?? []) } : {}),
     ...(analysis?.disabled.length ? { disabled: analysis.disabled } : {}),
-    partial: partial || !!html?.limited || (linksEnabled && hasLinkAnalysisLimit(mail.links)),
+    partial: partial || !!analysis?.coverage.length || !!mail.sourceCapped || !!html?.limited || (linksEnabled && hasLinkAnalysisLimit(mail.links)),
     truncated,
   };
 }

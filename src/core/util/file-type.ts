@@ -3,7 +3,7 @@ export const MAX_ATTACHMENT_SAMPLE_BYTES = 512 * 1024;
 export const MAX_FILE_SAMPLE_BYTES = 4 * 1024;
 
 export type FileType = 'pdf' | 'png' | 'jpeg' | 'gif' | 'zip' | 'pe';
-export type AttachmentCoverage = 'analysis-limit' | 'unavailable-bytes';
+export type AttachmentCoverage = 'analysis-limit' | 'unavailable-bytes' | 'archive-incomplete';
 
 export const FILE_TYPE_LABELS: Readonly<Record<FileType, string>> = {
   pdf: 'PDF',
@@ -16,6 +16,7 @@ export const FILE_TYPE_LABELS: Readonly<Record<FileType, string>> = {
 
 export interface FileTypeEvidence {
   family: FileType | null;
+  archiveHint?: 'unsupported' | 'zip';
   zipFirstEntryEncrypted: boolean | null;
   coverage: AttachmentCoverage | null;
   sampledBytes: number;
@@ -54,6 +55,12 @@ export function detectFileType(
     if (matches(sample, signature.bytes)) return { ...blank, family: signature.family };
   }
 
+  if (matches(sample, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])
+    || matches(sample, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0])
+    || matches(sample, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 1, 0])) {
+    return { ...blank, archiveHint: 'unsupported' };
+  }
+
   if (matches(sample, [0x4d, 0x5a])) {
     if (sampledBytes < 64) return short(64);
     const offset = view.getUint32(0x3c, true);
@@ -64,11 +71,11 @@ export function detectFileType(
 
   // Only inspect the first ZIP local header. The filename and extra fields are variable-length.
   if (matches(sample, [0x50, 0x4b, 0x03, 0x04])) {
-    if (sampledBytes < 30) return short(30);
+    if (sampledBytes < 30) return { ...short(30), archiveHint: 'zip' };
     const filenameLength = view.getUint16(26, true);
     const headerLength = 30 + filenameLength + view.getUint16(28, true);
-    if (!filenameLength) return blank;
-    if (headerLength > sampledBytes) return short(headerLength);
+    if (!filenameLength) return { ...blank, archiveHint: 'zip' };
+    if (headerLength > sampledBytes) return { ...short(headerLength), archiveHint: 'zip' };
     return { ...blank, family: 'zip', zipFirstEntryEncrypted: Boolean(view.getUint16(6, true) & 1) };
   }
 

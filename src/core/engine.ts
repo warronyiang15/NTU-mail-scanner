@@ -6,12 +6,13 @@ import { DEFAULT_CONFIG, DEFAULT_POLICY, type ScanPolicy } from './config';
 import { inspectHtml, type MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
 import { scoreSignals } from './score';
+import type { AttachmentCoverage } from './util/file-type';
 import type { Check, Config, ParsedMail, Signal, Verdict } from './types';
 
 export interface Analysis {
   verdict: Verdict;
   /** Reasons the analysis was incomplete. Never include mail contents or exceptions. */
-  coverage: Array<'dom-only' | 'analysis-limit' | 'unavailable-bytes' | 'check-error'>;
+  coverage: Array<AttachmentCoverage | 'source-cap' | 'dom-only' | 'check-error'>;
   disabled: Array<'link' | 'attachment'>;
   domains: ReturnType<typeof inspectLinks>['domains'];
   attachments: ReturnType<typeof inspectAttachments>['items'];
@@ -35,6 +36,7 @@ export function analyzeMailDetailed(
     mail = { ...mail, htmlInfo: inspectHtml(mail.html) };
   }
   if (mail.source === 'dom') coverage.push('dom-only');
+  if (mail.sourceCapped) coverage.push('source-cap');
   if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
   for (const check of checks) {
     try {
@@ -48,7 +50,7 @@ export function analyzeMailDetailed(
       }
       if (check === checkAttachments) {
         if (!policy.attachmentScan) continue;
-        const result = inspectAttachments(mail.attachments);
+        const result = inspectAttachments(mail.attachments, mail.sourceCapped);
         attachments = result.items;
         signals.push(...result.signals);
         for (const reason of result.coverage) if (!coverage.includes(reason)) coverage.push(reason);
