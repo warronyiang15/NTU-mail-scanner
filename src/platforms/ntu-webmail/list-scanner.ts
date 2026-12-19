@@ -1,5 +1,5 @@
-import { DEFAULT_CONFIG } from '../../core/config';
-import { analyzeMailDetailed } from '../../core/engine';
+import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../../core/config';
+import { scanMail } from '../../core/engine';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview } from '../../core/preview';
 import { isPrivacySignal } from '../../core/checks/privacy';
@@ -103,7 +103,7 @@ function rowChanged(row: HTMLTableRowElement, mutation: MutationRecord): boolean
 const errorEntry = (reason: string): ListEntry => ({ state: { kind: 'error', reason }, subject: '' });
 
 export interface ListScanner {
-  setEnabled(on: boolean): void;
+  setEnabled(on: boolean, policy?: ScanPolicy): void;
   status(): ListStatus | null;
   preview(id: string): Promise<PreviewResponse>;
 }
@@ -113,6 +113,7 @@ export function createListScanner(): ListScanner | null {
   if (window.top !== window) return null;
 
   let enabled = false;
+  let policy = DEFAULT_POLICY;
   const cache = new Map<string, ListEntry>();
   const active = new Map<HTMLTableRowElement, ActiveRow>();
   const queue = createQueue(CONCURRENCY);
@@ -181,10 +182,12 @@ export function createListScanner(): ListScanner | null {
       if (!isCurrent(job)) return;
       if (raw) {
         const mail = await parseEml(raw, DEFAULT_CONFIG);
+        if (!isCurrent(job)) return;
         if (rowShowsSubject(job.subjectText, mail.subject)) {
-          const { verdict, coverage } = analyzeMailDetailed(mail, DEFAULT_CONFIG);
+          const { verdict, coverage, disabled, attachments } = scanMail(mail, policy);
           const partial = raw.byteLength >= MAX_BYTES || coverage.length > 0;
-          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial } };
+          const embeddedContentUninspected = attachments.some(item => item.embeddedContentUninspected);
+          entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, embeddedContentUninspected } };
         } else {
           entry = errorEntry('無法確認下載到的是這封信');
         }
@@ -223,17 +226,28 @@ export function createListScanner(): ListScanner | null {
     }
 
     // Warnings must describe these bytes, even if the earlier scan was incomplete.
-    const { verdict, coverage } = analyzeMailDetailed(mail, DEFAULT_CONFIG);
-    const titles = verdict.signals.filter(s => s.points > 0 || s.category === 'link').map(s => s.title.slice(0, 160));
-    const warnings = [...new Set(titles)].slice(0, 20);
-    const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0);
+    const result = scanMail(mail, policy);
+    const { verdict, coverage } = result;
+    const preview = buildPreview(mail, raw.byteLength >= MAX_BYTES || coverage.length > 0, result);
+    const shown = new Set(result.attachments.slice(0, preview.filenames.length).flatMap(item => item.signals));
+    const titles = verdict.signals.filter(s => !shown.has(s) && (s.points > 0 || s.category === 'link'));
+    const warnings = [...new Set(titles.map(s => s.title.slice(0, 160)))].slice(0, 20);
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources };
   }
 
   return {
-    setEnabled(on) {
-      if (on === enabled) return;
+    setEnabled(on, next = DEFAULT_POLICY) {
+      const changed = !samePolicy(policy, next);
+      if (on === enabled && !changed) return;
+      if (changed) cache.clear();
+      policy = next;
+      observer?.disconnect();
+      observer = null;
+      clearTimeout(timer);
+      queue.clear();
+      for (const job of active.values()) retire(job);
+      previous = null;
       enabled = on;
       if (on) {
         observer = new MutationObserver((mutations) => {
@@ -248,13 +262,6 @@ export function createListScanner(): ListScanner | null {
           attributeFilter: ['class', 'id', 'style', 'hidden', 'rel', 'href'],
         });
         scanRows();
-      } else {
-        observer?.disconnect();
-        observer = null;
-        clearTimeout(timer);
-        queue.clear();
-        for (const job of active.values()) retire(job);
-        previous = null;
       }
     },
 

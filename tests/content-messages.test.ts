@@ -10,7 +10,7 @@ const { listScanner, createListScanner } = vi.hoisted(() => {
 vi.mock('../src/platforms/ntu-webmail/list-scanner', () => ({ createListScanner }));
 vi.mock('../src/platforms/runner', () => ({ startScanner: () => ({ setEnabled: vi.fn() }) }));
 vi.mock('../src/platforms/settings', () => ({
-  loadSettings: async () => ({ listScan: true, openScan: false }),
+  loadSettings: async () => ({ listScan: true, openScan: false, linkScan: true, attachmentScan: true }),
   onSettingsChanged: vi.fn(),
 }));
 

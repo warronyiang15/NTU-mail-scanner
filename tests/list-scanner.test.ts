@@ -2,6 +2,7 @@
 // @vitest-environment-options {"url":"https://wmail1.cc.ntu.edu.tw/rc/?_task=mail"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createListScanner, type ListScanner } from '../src/platforms/ntu-webmail/list-scanner';
+import { analyzeEml } from '../src/core/engine';
 import { loadFixture } from './helpers';
 
 const BADGE = '[data-ntu-mail-scanner-badge]';
@@ -65,6 +66,50 @@ afterEach(() => {
 });
 
 describe('unread pre-scan', () => {
+  it('refreshes badges and expires old previews when either rule category changes', async () => {
+    const source = new TextDecoder().decode(loadFixture('attachments/multiple-suffix.eml'));
+    fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
+    tbody().append(row('1', 'Attachment checks'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.top[0]?.score).toBe(8));
+    const id = ids()[0]!;
+    const initial = await scanner.preview(id);
+    expect(initial).toMatchObject({ ok: true, preview: {
+      filenames: ['report.pdf.final.lnk', 'notes.txt'], hosts: ['example.test'],
+      attachmentNotes: [expect.arrayContaining(['多重副檔名可能掩飾檔案類型']), []],
+    } });
+    expect(JSON.stringify(initial)).not.toContain('INERT-');
+    expect(initial).toMatchObject({ warnings: ['連結使用未加密的 HTTP'] });
+    scanner.setEnabled(true, { attachmentScan: false, linkScan: true });
+    expect(await scanner.preview(id)).toEqual({ ok: false, error: 'stale' });
+    await vi.waitFor(() => expect(scanner.status()?.levels.safe).toBe(1));
+    expect(tbody().querySelector(BADGE)?.getAttribute('title')).toContain('附件掃描已關閉');
+    const linksOnly = await scanner.preview(ids()[0]!);
+    expect(linksOnly).toMatchObject({ ok: true, preview: {
+      disabled: ['attachment'], hosts: ['example.test'], filenames: ['report.pdf.final.lnk', 'notes.txt'],
+    } });
+    expect(JSON.stringify(linksOnly)).not.toContain('attachmentNotes');
+    scanner.setEnabled(true, { attachmentScan: true, linkScan: false });
+    await vi.waitFor(() => expect(scanner.status()?.top[0]?.score).toBe(8));
+    const filesOnly = await scanner.preview(ids()[0]!);
+    expect(filesOnly).toMatchObject({ ok: true, preview: { disabled: ['link'], hosts: [] } });
+    expect(JSON.stringify(filesOnly)).not.toContain('未加密的 HTTP');
+  });
+
+  it('distinguishes an ordinary ZIP header from a verdict about the contents', async () => {
+    const source = new TextDecoder().decode(loadFixture('attachments/ordinary-zip.eml'));
+    fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
+    tbody().append(row('1', 'Ordinary ZIP'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(1));
+    const title = tbody().querySelector(BADGE)?.getAttribute('title');
+    expect(title).toContain('0/10 風險分數低');
+    expect(title).toContain('未檢查封裝檔案的內部內容');
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, preview: {
+      filenames: ['archive.zip'], attachmentNotes: [['未檢查封裝檔案的內部內容']],
+    } });
+  });
+
   it('scans only the eligible unread rows, keeps status passive and reuses completed results after rerender or read-state changes', async () => {
     const first = row('1', 'Shared subject');
     const second = row('2', 'Shared subject', 'message unread selected');
@@ -121,6 +166,19 @@ describe('unread pre-scan', () => {
     );
     expect(scanner.status()).toMatchObject({ unreadUnknown: false, total: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('marks a capped message partial until a full scan can see the late attachment', async () => {
+    const source = new TextDecoder().decode(loadFixture('attachments/multiple-suffix.eml'))
+      .replace('http://example.test/', 'http://example.test/\n' + ('x'.repeat(900) + '\n').repeat(300));
+    fetchMock.mockImplementation(async () => new Response(source, { headers: { 'Content-Type': 'message/rfc822' } }));
+    tbody().append(row('1', 'Attachment checks'));
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()).toMatchObject({ scanned: 1, partial: 1, top: [] }));
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({
+      ok: true, preview: { partial: true, hosts: ['example.test'], filenames: [] },
+    });
+    expect(await analyzeEml(source)).toMatchObject({ score: 8, level: 'danger' });
   });
 
   it('bounds and cancels the source read and lists partial results', async () => {

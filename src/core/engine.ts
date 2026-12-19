@@ -1,7 +1,8 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
-import { hasLinkAnalysisLimit } from './checks/links';
-import { DEFAULT_CONFIG } from './config';
+import { checkLinks, hasLinkAnalysisLimit } from './checks/links';
+import { checkAttachments, inspectAttachments } from './checks/attachments';
+import { DEFAULT_CONFIG, DEFAULT_POLICY, type ScanPolicy } from './config';
 import { inspectHtml, type MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
 import { scoreSignals } from './score';
@@ -10,31 +11,51 @@ import type { Check, Config, ParsedMail, Signal, Verdict } from './types';
 export interface Analysis {
   verdict: Verdict;
   /** Reasons the analysis was incomplete. Never include mail contents or exceptions. */
-  coverage: Array<'dom-only' | 'analysis-limit' | 'check-error'>;
+  coverage: Array<'dom-only' | 'analysis-limit' | 'unavailable-bytes' | 'check-error'>;
+  disabled: Array<'link' | 'attachment'>;
+  attachments: ReturnType<typeof inspectAttachments>['items'];
 }
 
 export function analyzeMailDetailed(
   mail: MailWithHtml,
   config: Config = DEFAULT_CONFIG,
   checks: Check[] = ALL_CHECKS,
+  policy: ScanPolicy = DEFAULT_POLICY,
 ): Analysis {
   const ctx = { config };
   const signals: Signal[] = [];
   const coverage: Analysis['coverage'] = [];
+  const disabled: Analysis['disabled'] = [];
+  if (!policy.linkScan) disabled.push('link');
+  if (!policy.attachmentScan) disabled.push('attachment');
+  let attachments: Analysis['attachments'] = [];
   if (mail.html && !mail.htmlInfo) {
     mail = { ...mail, htmlInfo: inspectHtml(mail.html) };
   }
   if (mail.source === 'dom') coverage.push('dom-only');
-  if (mail.htmlInfo?.limited || hasLinkAnalysisLimit(mail.links)) coverage.push('analysis-limit');
+  if (mail.htmlInfo?.limited || (policy.linkScan && hasLinkAnalysisLimit(mail.links))) coverage.push('analysis-limit');
   for (const check of checks) {
+    if (check === checkLinks && !policy.linkScan) continue;
     try {
+      if (check === checkAttachments) {
+        if (!policy.attachmentScan) continue;
+        const result = inspectAttachments(mail.attachments);
+        attachments = result.items;
+        signals.push(...result.signals);
+        for (const reason of result.coverage) if (!coverage.includes(reason)) coverage.push(reason);
+        continue;
+      }
       signals.push(...check(mail, ctx));
     } catch {
       // Preserve other checks, but a skipped rule must never result in an all-clear.
       if (!coverage.includes('check-error')) coverage.push('check-error');
     }
   }
-  return { verdict: scoreSignals(signals, mail.auth !== null), coverage };
+  return { verdict: scoreSignals(signals, mail.auth !== null), coverage, disabled, attachments };
+}
+
+export function scanMail(mail: MailWithHtml, policy: ScanPolicy): Analysis {
+  return analyzeMailDetailed(mail, DEFAULT_CONFIG, ALL_CHECKS, policy);
 }
 
 export function analyzeMail(mail: ParsedMail, config = DEFAULT_CONFIG, checks = ALL_CHECKS): Verdict {

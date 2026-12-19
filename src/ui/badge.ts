@@ -1,11 +1,13 @@
 import { PIXEL_ID } from '../core/checks/privacy';
 import type { Verdict } from '../core/types';
-import { describeVerdict } from './render';
+import type { Analysis } from '../core/engine';
+import { EMBEDDED_NOTICE } from '../core/preview';
+import { describeVerdict, disabledText } from './render';
 
 /** State of the small score badge shown next to a mail in the message list. */
 export type BadgeState =
   | { kind: 'pending' }
-  | { kind: 'done'; verdict: Verdict; partial: boolean }
+  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; embeddedContentUninspected?: boolean }
   | { kind: 'error'; reason: string };
 
 const STYLE = `
@@ -48,13 +50,16 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   }
 
   const v = state.verdict;
-  const { privacy, reasons, incomplete, label } = describeVerdict(v, state.partial);
+  const limited = state.partial || !!state.disabled?.length;
+  const { privacy, reasons, incomplete, label } = describeVerdict(v, limited, state.embeddedContentUninspected);
   b.className = 'b ' + (incomplete ? 'pending' : v.level);
   const pixel = privacy.some(s => s.id === PIXEL_ID);
-  b.textContent = String(v.score) + (state.partial ? '*' : '') + (pixel ? ' · 隱私' : '');
+  b.textContent = String(v.score) + (limited ? '*' : '') + (pixel ? ' · 隱私' : '');
   host.title = [
     `NTU Mail Scanner：${v.score}/10 ${label}`,
     ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
+    ...(state.disabled?.length ? [disabledText(state.disabled)] : []),
+    ...(state.embeddedContentUninspected ? [EMBEDDED_NOTICE] : []),
     ...reasons.slice(0, 3).map((s) => `• ${s.title}`),
     ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · '), '無法確認資源是否已載入。'] : []),
     ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),

@@ -1,6 +1,6 @@
 import type { ListStatus } from '../platforms/list-status';
 import type { ResourceInfo } from '../core/parse/html-privacy';
-import { privacySection } from '../ui/render';
+import { attachmentList, disabledText, privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
 
 type Entry = ListStatus['previews'][number];
@@ -76,9 +76,13 @@ export function bindPreviews() {
       return;
     }
     const { preview, warnings } = response;
+    if (preview.disabled?.length) content.append(line('p', disabledText(preview.disabled), 'notice'));
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));
     for (const warning of warnings) content.append(line('p', warning, 'notice'));
+    if (preview.filenames.length) {
+      content.append(line('h2', '附件名稱'), attachmentList(preview.filenames, preview.attachmentNotes ?? []));
+    }
     if (response.privacy?.length) {
       const resources = response.resources;
       const section = privacySection(resources?.length ? response.privacy.map(({ title }) => ({ title })) : response.privacy);
@@ -89,12 +93,10 @@ export function bindPreviews() {
     if (preview.alternateText) {
       content.append(line('h2', 'HTML 轉文字摘錄'), line('div', preview.alternateText, 'excerpt'));
     }
-    for (const [title, items] of [['連結網域', preview.hosts], ['附件名稱', preview.filenames]] as const) {
-      if (items.length) {
-        const ul = document.createElement('ul');
-        ul.append(...items.map(item => line('li', item)));
-        content.append(line('h2', title), ul);
-      }
+    if (preview.hosts.length) {
+      const ul = document.createElement('ul');
+      ul.append(...preview.hosts.map(item => line('li', item)));
+      content.append(line('h2', '連結網域'), ul);
     }
   }
 

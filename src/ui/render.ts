@@ -1,4 +1,6 @@
 import { isPrivacySignal } from '../core/checks/privacy';
+import type { Analysis } from '../core/engine';
+import { attachmentNotes } from '../core/preview';
 import type { Level, Signal, Verdict } from '../core/types';
 
 /**
@@ -14,7 +16,11 @@ export const LEVEL_TEXT: Record<Level, string> = {
   danger: '危險',
 };
 
-export function describeVerdict(verdict: Verdict, partial: boolean) {
+export function disabledText(disabled: Analysis['disabled']) {
+  return disabled.map(category => category === 'link' ? '連結' : '附件').join('、') + '掃描已關閉';
+}
+
+export function describeVerdict(verdict: Verdict, partial: boolean, embeddedContentUninspected = false) {
   const privacy: Signal[] = [];
   const reasons: Signal[] = [];
   for (const signal of verdict.signals) {
@@ -23,7 +29,7 @@ export function describeVerdict(verdict: Verdict, partial: boolean) {
   const incomplete = partial && verdict.level === 'safe';
   let label = LEVEL_TEXT[verdict.level];
   if (incomplete) label = '部分結果';
-  else if (verdict.level === 'safe' && (privacy.length || reasons.some(s => s.category === 'link'))) label = '風險分數低';
+  else if (verdict.level === 'safe' && (embeddedContentUninspected || privacy.length || reasons.some(s => s.category === 'link'))) label = '風險分數低';
   return { privacy, reasons, incomplete, label };
 }
 
@@ -42,6 +48,10 @@ const STYLE = `
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
   .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; overflow-wrap: anywhere; }
   .privacy small { display: block; color: #57606a; margin-top: 4px; }
+  .files { margin-top: 10px; border-top: 1px solid #0002; padding-top: 8px; overflow-wrap: anywhere; }
+  .files summary { cursor: pointer; font-weight: 600; }
+  .files li { margin: 5px 0; }
+  .files small { display: block; color: #784500; }
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -72,17 +82,45 @@ export function privacySection(findings: Pick<Signal, 'title' | 'evidence'>[]): 
   return section;
 }
 
+export function attachmentList(names: string[], notes: string[][]) {
+  const list = el('ul');
+  names.forEach((name, i) => {
+    const row = el('li');
+    row.append(el('bdi', '', name));
+    for (const note of notes[i] ?? []) row.append(el('small', '', note));
+    list.append(row);
+  });
+  return list;
+}
+
+export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis) {
+  const embedded = result.attachments.some(item => item.embeddedContentUninspected);
+  const panel = renderVerdict(root, result.verdict, result.coverage.length > 0, result.disabled, embedded);
+  if (result.attachments.length) {
+    const files = el('details', 'files');
+    const notes = result.attachments.map(attachmentNotes);
+    files.open = notes.some(rows => rows.length > 0);
+    files.append(el('summary', '', `附件明細（${notes.length}）`),
+      attachmentList(result.attachments.map(item => item.name), notes));
+    panel.append(files);
+  }
+}
+
 /** Render the verdict into root (replacing any previous panel). */
-export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, partial = false): void {
+export function renderVerdict(
+  root: ShadowRoot | HTMLElement, verdict: Verdict, partial = false,
+  disabled: Analysis['disabled'] = [], embeddedContentUninspected = false,
+) {
   root.querySelector('.panel')?.remove();
 
-  const { privacy, reasons, incomplete, label } = describeVerdict(verdict, partial);
+  const { privacy, reasons, incomplete, label } = describeVerdict(verdict, partial || disabled.length > 0, embeddedContentUninspected);
   const panel = el('div', `panel ${incomplete ? 'partial' : verdict.level}`);
   const head = el('div', 'head');
   head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', label));
   panel.append(head);
 
   if (partial) panel.append(el('p', 'warn', '⚠ 掃描不完整，部分內容或規則未檢查。'));
+  if (disabled.length) panel.append(el('p', 'warn', disabledText(disabled)));
   if (!verdict.authChecked) {
     panel.append(el('p', 'warn', '⚠ 未驗證寄件者：拿不到收信伺服器的 SPF/DKIM/DMARC 結果'));
   }
@@ -100,4 +138,5 @@ export function renderVerdict(root: ShadowRoot | HTMLElement, verdict: Verdict, 
   if (privacy.length) panel.append(privacySection(privacy));
 
   root.append(panel);
+  return panel;
 }

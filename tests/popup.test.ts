@@ -5,10 +5,12 @@ import { bindPreviews } from '../src/popup/preview';
 import { summarizeList } from '../src/platforms/list-status';
 import { PREVIEW_REQUEST, type PreviewResponse } from '../src/platforms/messages';
 import { createBadge, setBadge } from '../src/ui/badge';
-import { renderVerdict } from '../src/ui/render';
-import { analyzeEml } from '../src/core/engine';
+import { renderAnalysis, renderVerdict } from '../src/ui/render';
+import { analyzeEml, analyzeMailDetailed } from '../src/core/engine';
+import { parseEml } from '../src/core/parse/mime';
+import { buildPreview } from '../src/core/preview';
 import { inspectHtml } from '../src/core/parse/html';
-import { loadFixture } from './helpers';
+import { loadFixture, TEST_CONFIG } from './helpers';
 
 const send = vi.fn();
 const query = vi.fn();
@@ -58,6 +60,22 @@ it('only fetches on request, renders literal data and restores focus after two p
   expect(reader().hidden).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(reader().textContent).not.toContain('outside.example');
+});
+
+it('shows each mismatch next to the inert filename in both the reader and the full panel', async () => {
+  const mail = await parseEml(loadFixture('attachments/signature-mismatch.eml'), TEST_CONFIG);
+  mail.attachments[0]!.filename = '<img src=x>.jpg';
+  const result = analyzeMailDetailed(mail);
+  const panel = document.createElement('div');
+  renderAnalysis(panel, result);
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, false, result), warnings: [] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('li small')).toBeTruthy());
+  for (const root of [reader(), panel.querySelector('.files')!]) {
+    expect(root.querySelector('img')).toBeNull();
+    expect(root.querySelector('li bdi')?.textContent).toBe('<img src=x>.jpg');
+    expect(root.querySelector('li small')?.textContent).toMatch(/jpg.*GIF/);
+  }
 });
 
 it('discards a delayed response after close, reselection or tab change', async () => {

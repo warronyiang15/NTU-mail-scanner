@@ -57,6 +57,7 @@
       #reader .notice { background: #fff4d6; color: #764300; padding: 6px 8px; border-radius: 4px; }
       #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
       #reader ul { padding-left: 18px; }
+      #reader li small { display: block; color: #784500; }
       #reader .resources { margin: 7px 0; padding: 0; list-style: none; max-height: 186px; overflow-y: auto; }
       .resources li { padding: 5px 8px; background: white; border-radius: 4px; color: var(--muted); font-size: 12px; }
       .resources li + li { margin-top: 5px; }
@@ -114,8 +115,22 @@
         <label class="toggle">
           <input type="checkbox" id="opt-open" />
           <span>
-            <b>開啟信件時顯示結果並檢查連結</b>
-            <small>在預覽窗格與完整信件顯示分數。點擊 HTTP 或支援的應用程式連結時先詢問，並封鎖不安全或未知的協定。</small>
+            <b>開啟信件時掃描</b>
+            <small>在預覽窗格與完整信件顯示分數。點擊防護需同時開啟連結掃描。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-links" />
+          <span>
+            <b>連結掃描</b>
+            <small>檢查連結風險。點擊防護會在開啟 HTTP 或支援的應用程式前詢問，並封鎖不安全或未知的協定。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-attachments" />
+          <span>
+            <b>附件掃描</b>
+            <small>在本機比對檔名、宣告類型與檔頭。不開啟或上傳附件，無法確認是否含有病毒。</small>
           </span>
         </label>
       </section>

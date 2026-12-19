@@ -1,7 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { summarizeList, type ListEntry } from '../src/platforms/list-status';
-import { withDefaults } from '../src/platforms/settings';
+import { saveSettings, withDefaults } from '../src/platforms/settings';
 import type { Level } from '../src/core/types';
+
+it('persists rapid, independent changes without overwriting earlier preferences', async () => {
+  let store = { settings: { openScan: false } };
+  vi.stubGlobal('chrome', { storage: { local: {
+    get: async () => store,
+    set: async (next: typeof store) => { store = next; },
+  } } });
+  try {
+    await Promise.all([saveSettings({ linkScan: false }), saveSettings({ attachmentScan: false })]);
+    expect(store.settings).toEqual({ listScan: true, openScan: false, linkScan: false, attachmentScan: false });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 const done = (score: number, level: Level, subject = 's', authChecked = true): ListEntry => ({
   state: { kind: 'done', partial: false, verdict: { score, level, signals: [], authChecked } },
@@ -56,7 +70,9 @@ describe('summarizeList', () => {
 
 describe('withDefaults', () => {
   it('fills in missing or invalid settings', () => {
-    expect(withDefaults(undefined)).toEqual({ listScan: true, openScan: true });
-    expect(withDefaults({ listScan: false, openScan: 'yes' })).toEqual({ listScan: false, openScan: true });
+    const defaults = { listScan: true, openScan: true, linkScan: true, attachmentScan: true };
+    expect(withDefaults(undefined)).toEqual(defaults);
+    expect(withDefaults({ listScan: false, openScan: 'yes' })).toEqual({ ...defaults, listScan: false });
+    expect(withDefaults({ linkScan: 0, attachmentScan: false })).toEqual({ ...defaults, attachmentScan: false });
   });
 });

@@ -1,5 +1,16 @@
 import type { Config } from './types';
 
+export interface ScanPolicy {
+  linkScan: boolean;
+  attachmentScan: boolean;
+}
+
+export const DEFAULT_POLICY: ScanPolicy = { linkScan: true, attachmentScan: true };
+
+export function samePolicy(a: ScanPolicy, b: ScanPolicy) {
+  return a.linkScan === b.linkScan && a.attachmentScan === b.attachmentScan;
+}
+
 export const DEFAULT_CONFIG: Config = {
   // Any NTU server. This is safe because only Authentication-Results written above the point
   // where the mail entered NTU are considered (see pickTrustedAuthResults and docs/SPEC.md Q3).

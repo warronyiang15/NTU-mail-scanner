@@ -11,9 +11,9 @@ const listScanner = createListScanner(); // unread rows on the current page (top
 const navigation = createNavigationGuard();
 
 function apply(settings: Settings): void {
-  navigation.setEnabled(settings.openScan);
-  openScanner.setEnabled(settings.openScan);
-  listScanner?.setEnabled(settings.listScan);
+  navigation.setEnabled(settings.openScan && settings.linkScan);
+  openScanner.setEnabled(settings.openScan, settings);
+  listScanner?.setEnabled(settings.listScan, settings);
 }
 
 let settingsChanged = false;

@@ -1,12 +1,12 @@
 import { bindPreviews } from './preview';
-import { analyzeMailDetailed } from '../core/engine';
-import { DEFAULT_CONFIG } from '../core/config';
+import { scanMail } from '../core/engine';
+import { DEFAULT_CONFIG, samePolicy } from '../core/config';
 import { parseEml } from '../core/parse/mime';
 import type { Level } from '../core/types';
 import type { ListStatus } from '../platforms/list-status';
 import { STATUS_REQUEST, type StatusRequest, type StatusResponse } from '../platforms/messages';
-import { loadSettings, saveSettings, type Settings } from '../platforms/settings';
-import { createPanelRoot, renderVerdict } from '../ui/render';
+import { DEFAULT_SETTINGS, loadSettings, onSettingsChanged, saveSettings, type Settings } from '../platforms/settings';
+import { createPanelRoot, renderAnalysis } from '../ui/render';
 
 const WEBMAIL_URL = 'https://wmail1.cc.ntu.edu.tw/rc/';
 const LEVEL_LABEL: Record<Level, string> = { danger: '危險', caution: '注意', safe: '低分' };
@@ -89,6 +89,8 @@ function renderList(box: HTMLElement, s: ListStatus): void {
   }
 
   const notes = [
+    !settings.linkScan ? '連結掃描已關閉' : '',
+    !settings.attachmentScan ? '附件掃描已關閉' : '',
     s.partial > 0 ? '內容不完整 ' + s.partial + ' 封' : '',
     s.errors > 0 ? `無法掃描 ${s.errors} 封` : '',
     s.unverified > 0 ? `未驗證寄件者 ${s.unverified} 封` : '',
@@ -143,14 +145,30 @@ async function refreshStatus(): Promise<void> {
 const toggles: Record<keyof Settings, HTMLInputElement> = {
   listScan: $('#opt-list'),
   openScan: $('#opt-open'),
+  linkScan: $('#opt-links'),
+  attachmentScan: $('#opt-attachments'),
 };
 
+let settings = DEFAULT_SETTINGS;
+
+function applySettings(next: Settings) {
+  const changed = !samePolicy(settings, next);
+  settings = next;
+  for (const key of Object.keys(toggles) as Array<keyof Settings>) toggles[key].checked = next[key];
+  if (changed || !next.listScan) updatePreviews(undefined, null);
+  if (changed && manualMail) renderAnalysis(resultRoot, scanMail(manualMail, settings));
+}
+
 async function initSettings(): Promise<void> {
-  const settings = await loadSettings();
+  let changed = false;
+  onSettingsChanged(next => {
+    changed = true;
+    applySettings(next);
+  });
+  const initial = await loadSettings();
+  if (!changed) applySettings(initial);
   for (const [key, input] of Object.entries(toggles) as Array<[keyof Settings, HTMLInputElement]>) {
-    input.checked = settings[key];
     input.addEventListener('change', async () => {
-      if (key === 'listScan' && !input.checked) updatePreviews(undefined, null);
       await saveSettings({ [key]: input.checked });
       setTimeout(() => void refreshStatus(), 300); // give the tab a moment to apply it
     });
@@ -164,13 +182,31 @@ const fileInput = $<HTMLInputElement>('#file');
 const rawInput = $<HTMLTextAreaElement>('#raw');
 const errorEl = $('#error');
 const resultRoot = createPanelRoot($('#result'));
+let manualMail: Awaited<ReturnType<typeof parseEml>> | undefined;
+let generation = 0;
 
-async function scan(raw: string | ArrayBuffer): Promise<void> {
+function clearManual() {
+  generation++;
+  manualMail = undefined;
+  resultRoot.querySelector('.panel')?.remove();
   errorEl.textContent = '';
+}
+
+rawInput.addEventListener('input', clearManual);
+
+async function scan(raw: string | File): Promise<void> {
+  clearManual();
+  const current = generation;
   try {
-    const { verdict, coverage } = analyzeMailDetailed(await parseEml(raw, DEFAULT_CONFIG));
-    renderVerdict(resultRoot, verdict, coverage.length > 0);
+    const bytes = typeof raw === 'string' ? raw : await raw.arrayBuffer();
+    if (current !== generation) return;
+    if (typeof bytes !== 'string') rawInput.value = new TextDecoder().decode(bytes);
+    const mail = await parseEml(bytes, DEFAULT_CONFIG);
+    if (current !== generation) return;
+    manualMail = mail;
+    renderAnalysis(resultRoot, scanMail(mail, settings));
   } catch (err) {
+    if (current !== generation) return;
     errorEl.textContent = `無法解析這封信：${(err as Error).message}`;
   }
 }
@@ -179,9 +215,7 @@ async function scan(raw: string | ArrayBuffer): Promise<void> {
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   if (!file) return;
-  const bytes = await file.arrayBuffer();
-  rawInput.value = new TextDecoder().decode(bytes);
-  await scan(bytes);
+  await scan(file);
 });
 
 $('#scan').addEventListener('click', async () => {

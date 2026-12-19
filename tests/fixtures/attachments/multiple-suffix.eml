@@ -1,0 +1,21 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Attachment checks
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="sample-boundary"
+
+--sample-boundary
+Content-Type: text/plain; charset=UTF-8
+
+Local test with an inert attachment and http://example.test/
+--sample-boundary
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="report.pdf.final.lnk"
+
+INERT-PLACEHOLDER-NOT-A-SHORTCUT
+--sample-boundary
+Content-Type: text/plain
+Content-Disposition: attachment; filename="notes.txt"
+
+INERT-TEXT-FILE
+--sample-boundary--
