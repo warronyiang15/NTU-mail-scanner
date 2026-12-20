@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import manifest from '../public/manifest.json';
 import {
   buildRawMailUrl,
   findRequestToken,
@@ -10,6 +11,11 @@ import {
 } from '../src/platforms/ntu-webmail/roundcube';
 
 const BASE = 'https://wmail1.cc.ntu.edu.tw/rc/';
+const LOCAL_BASE = 'http://localhost:8080/';
+
+it('loads the Roundcube adapter on the local demo server', () => {
+  expect(manifest.content_scripts[0]?.matches).toContain('http://localhost:8080/*');
+});
 
 describe('parseMessageLocation', () => {
   it('recognizes the preview iframe', () => {
@@ -22,6 +28,7 @@ describe('parseMessageLocation', () => {
 
   it('recognizes the full message view', () => {
     expect(parseMessageLocation(`${BASE}?_task=mail&_mbox=INBOX&_uid=7&_action=show`)?.uid).toBe('7');
+    expect(parseMessageLocation(`${LOCAL_BASE}?_task=mail&_mbox=INBOX&_uid=7&_action=show`)?.uid).toBe('7');
   });
 
   it('ignores the inbox list and other pages', () => {
@@ -45,6 +52,12 @@ describe('buildRawMailUrl', () => {
       _mbox: 'INBOX/課程',
       _save: '1',
     });
+  });
+
+  it('keeps the local demo origin and port for the raw mail request', () => {
+    const url = new URL(buildRawMailUrl(`${LOCAL_BASE}?_task=mail&_action=preview&_uid=123`, msg));
+    expect(url.origin + url.pathname).toBe(LOCAL_BASE);
+    expect(url.searchParams.get('_action')).toBe('viewsource');
   });
 
   it('adds the request token only when given', () => {

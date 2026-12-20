@@ -28,7 +28,16 @@ export interface PreviewRequest {
 }
 
 export type PreviewResponse =
-  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[]; resources?: ResourceInfo[]; reports?: Item[]; llm?: LlmReport }
+  | {
+    ok: true;
+    preview: PreviewContent;
+    warnings: string[];
+    htmlWarning?: Pick<Signal, 'title' | 'points'>;
+    privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[];
+    resources?: ResourceInfo[];
+    reports?: Item[];
+    llm?: LlmReport;
+  }
   | { ok: false; error: 'unavailable' | 'stale' | 'failed' };
 
 export function isPreviewRequest(msg: unknown): msg is PreviewRequest {

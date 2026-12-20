@@ -5,6 +5,7 @@ import { sha256 } from '../../reputation/policy';
 import { flagged, type Item } from '../../reputation/types';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview, containerNotice, MIME_UNAVAILABLE } from '../../core/preview';
+import { isHtmlWarning } from '../../core/checks/active-html';
 import { isMissingAuthWarning } from '../../core/checks/auth';
 import { isPrivacySignal } from '../../core/checks/privacy';
 import { createBadge, setBadge } from '../../ui/badge';
@@ -276,10 +277,12 @@ export function createListScanner(): ListScanner | null {
     const result = scanMail(mail, policy);
     const { verdict, coverage } = result;
     const preview = buildPreview(mail, coverage.length > 0, result);
+    const htmlWarning = verdict.signals.find(isHtmlWarning);
     const shown = new Set(result.attachments.slice(0, preview.filenames.length).flatMap(item => item.signals));
     const notices = new Set<string>();
     if (coverage.includes('mime-unavailable')) notices.add(MIME_UNAVAILABLE);
     for (const s of verdict.signals) {
+      if (s === htmlWarning) continue;
       if (s.id.startsWith('content.mime-')) {
         notices.add(s.title);
         if (s.evidence) notices.add(s.evidence);
@@ -292,6 +295,7 @@ export function createListScanner(): ListScanner | null {
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence, category }) => ({ title, evidence, category }));
     job.canShowReports = !!job.fingerprint && await job.fingerprint === await sha256(raw);
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources,
+      ...(htmlWarning ? { htmlWarning: { title: htmlWarning.title, points: htmlWarning.points } } : {}),
       ...(job.canShowReports && job.reports ? { reports: job.reports } : {}),
       ...(job.canShowReports && job.llm ? { llm: job.llm } : {}) };
   }

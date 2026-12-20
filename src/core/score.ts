@@ -1,3 +1,4 @@
+import { UNSAFE_HTML_EVENT_HANDLER_ID } from './checks/active-html';
 import type { Category, Level, Signal, Verdict } from './types';
 
 /**
@@ -19,10 +20,15 @@ export function levelOf(score: number): Level {
 
 export function scoreSignals(signals: Signal[], authChecked: boolean): Verdict {
   const points: Record<Category, number> = { auth: 0, sender: 0, content: 0, link: 0, attachment: 0 };
-  for (const signal of signals) points[signal.category] += signal.points * SCORING.pointValue;
+  let contentFloor = 0;
+  for (const signal of signals) {
+    const value = signal.points * SCORING.pointValue;
+    points[signal.category] += value;
+    if (signal.id === UNSAFE_HTML_EVENT_HANDLER_ID) contentFloor = Math.max(contentFloor, value);
+  }
 
   const authAndSender = Math.max(0, Math.min(points.auth, SCORING.caps.auth) + points.sender);
-  const content = Math.min(SCORING.caps.content, Math.max(0, points.content));
+  const content = Math.max(contentFloor, Math.min(SCORING.caps.content, points.content));
   const total = authAndSender + content + Math.max(0, points.link) + Math.max(0, points.attachment);
   const score = Math.min(SCORING.max, Math.round(total));
   const sorted = [...signals].sort((a, b) => Math.abs(b.points) - Math.abs(a.points));

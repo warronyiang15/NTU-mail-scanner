@@ -11,6 +11,7 @@ import { isPrivacySignal } from '../src/core/checks/privacy';
 import { parseEml } from '../src/core/parse/mime';
 import { buildPreview } from '../src/core/preview';
 import { inspectHtml } from '../src/core/parse/html';
+import { createMail } from '../src/core/parse/mail';
 import { loadFixture, TEST_CONFIG } from './helpers';
 import { zipFixture } from './archive-fixture';
 
@@ -57,11 +58,38 @@ it('only fetches on request, renders literal data and restores focus after two p
   expect(reader().textContent).toContain('省略');
   expect(reader().textContent).toContain('outside.example');
   expect(reader().textContent).toContain('<img');
+  expect(reader().querySelector('.html-warning')).toBeNull();
   expect(reader().querySelector('img, a, iframe, style, script, b')).toBeNull();
   document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
   expect(reader().hidden).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(reader().textContent).not.toContain('outside.example');
+});
+
+it('places the HTML danger banner before routine warnings in the reader and results', async () => {
+  const mail = createMail({ html: '<p>Meeting notes</p><div onanimationstart="/* inert-marker */"></div>' });
+  const result = analyzeMailDetailed(mail);
+  const { title, points } = result.verdict.signals[0]!;
+  const panel = document.createElement('div');
+  renderAnalysis(panel, result);
+
+  send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, true, result),
+    warnings: ['拿不到收信伺服器的 SPF/DKIM/DMARC 結果'], htmlWarning: { title, points },
+  });
+  buttons()[0]!.click();
+  const content = reader().querySelector('#reader-content')!;
+  await vi.waitFor(() => expect(content.firstElementChild?.className).toBe('html-warning'));
+
+  for (const root of [content, panel]) {
+    const warning = root.querySelector('[role="alert"].html-warning')!;
+    expect(warning.textContent).toContain('危險 · 請勿直接開啟原始郵件');
+    expect(warning.textContent).toContain('建議僅使用純文字預覽');
+    expect(warning.textContent).toContain('XSS');
+    expect(warning.textContent).toContain('+9');
+    expect(warning.nextElementSibling?.matches('.notice, .warn')).toBe(true);
+    expect(root.textContent).not.toContain('inert-marker');
+  }
+  expect(content.querySelector('.excerpt')?.textContent).toBe('Meeting notes');
 });
 
 it('updates a pending OpenAI result in the unread reader without fetching the message again', async () => {

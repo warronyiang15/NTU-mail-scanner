@@ -1,3 +1,4 @@
+import { isHtmlWarning } from '../core/checks/active-html';
 import { isMissingAuthWarning } from '../core/checks/auth';
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
@@ -50,6 +51,9 @@ const STYLE = `
   .head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
   .score { font-size: 18px; }
   .warn { margin: 6px 0 0; color: #8a5a00; }
+  .html-warning { margin: 8px 0; padding: 8px 10px; border: 1px solid #c62828; border-inline-start-width: 4px;
+                  border-radius: 6px; background: #fff0f0; color: #781414; }
+  .html-warning p { margin: 4px 0 0; }
   ul { margin: 6px 0 0; padding-left: 18px; }
   .pts { font-variant-numeric: tabular-nums; color: #57606a; margin-left: 4px; }
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
@@ -78,6 +82,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+export function htmlWarningBanner({ title, points }: Pick<Signal, 'title' | 'points'>): HTMLElement {
+  const banner = el('div', 'html-warning');
+  banner.setAttribute('role', 'alert');
+  const detail = el('p', '', title);
+  detail.append(el('span', 'pts', `+${points}`));
+  banner.append(el('strong', '', '危險 · 請勿直接開啟原始郵件'), detail);
+  return banner;
 }
 
 /** Create a Shadow DOM container so page CSS does not affect the panel (and vice versa). */
@@ -175,18 +188,21 @@ export function renderVerdict(
   root.querySelector('.panel')?.remove();
 
   const { privacy, reasons, incomplete, label, authWarning } = describeVerdict(verdict, partial || disabled.length > 0, embeddedContentUninspected);
+  const htmlWarning = reasons.find(isHtmlWarning);
+  const otherReasons = reasons.filter(signal => signal !== htmlWarning);
   const panel = el('div', `panel ${incomplete ? 'partial' : verdict.level}`);
   const head = el('div', 'head');
   head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', label));
   panel.append(head);
+  if (htmlWarning) panel.append(htmlWarningBanner(htmlWarning));
 
   if (partial) panel.append(el('p', 'warn', '⚠ 掃描不完整，部分內容或規則未檢查。'));
   if (disabled.length) panel.append(el('p', 'warn', disabledText(disabled)));
   if (authWarning) panel.append(el('p', 'warn', authWarning));
 
-  if (reasons.length > 0) {
+  if (otherReasons.length > 0) {
     const ul = el('ul');
-    for (const s of reasons) {
+    for (const s of otherReasons) {
       const li = el('li', '', s.title);
       li.append(el('span', 'pts', s.points > 0 ? `+${s.points}` : `${s.points}`));
       if (s.evidence && s.category === 'attachment') {

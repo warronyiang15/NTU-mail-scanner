@@ -22,12 +22,12 @@ function row(uid: string, subject: string, className = 'message unread'): HTMLTa
   return result;
 }
 
-function mail(subject: string, body: string): Response {
+function mail(subject: string, body: string, contentType = 'text/plain'): Response {
   const source = [
     'From: Student <student@example.test>',
     'To: Recipient <recipient@example.test>',
     `Subject: ${subject}`,
-    'Content-Type: text/plain; charset=utf-8',
+    `Content-Type: ${contentType}; charset=utf-8`,
     '',
     body,
     '',
@@ -69,6 +69,25 @@ afterEach(() => {
 });
 
 describe('unread pre-scan', () => {
+  it.each([
+    ['<script type="text/plain">inert-marker</script>', 6, '可疑的 HTML 標記'],
+    ['<div onanimationstart="/* inert-marker */"></div>', 9, 'XSS'],
+  ])('prioritizes a dedicated HTML warning in the unread preview', async (markup, points, description) => {
+    fetchMock.mockImplementation(async () => mail('Shared subject', '<p>Meeting notes</p>' + markup, 'text/html'));
+    const entry = row('1', 'Shared subject');
+    tbody().append(entry);
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(scanner.status()?.top[0]?.score).toBe(points));
+
+    const response = await scanner.preview(ids()[0]!);
+    expect(response).toMatchObject({
+      ok: true, preview: { text: 'Meeting notes' }, warnings: [MISSING_AUTH_WARNING],
+      htmlWarning: { title: expect.stringContaining(description), points },
+    });
+    expect(JSON.stringify(response)).not.toContain('inert-marker');
+    expect(entry.classList.contains('unread')).toBe(true);
+  });
+
   it('checks only unread rows with OpenAI after explicit unread consent and exposes the result in preview', async () => {
     const sendMessage = vi.fn(async () => ({ state: 'done', score: 7, reasons: ['限時完成信箱驗證'] }));
     vi.stubGlobal('chrome', { runtime: { sendMessage } });

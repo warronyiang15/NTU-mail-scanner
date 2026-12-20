@@ -2,7 +2,7 @@ import type { ListStatus } from '../platforms/list-status';
 import { showReports } from '../ui/reputation';
 import type { Item } from '../reputation/types';
 import type { ResourceInfo } from '../core/parse/html-privacy';
-import { attachmentList, disabledText, domainList, privacySection } from '../ui/render';
+import { attachmentList, disabledText, domainList, htmlWarningBanner, privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
 import { renderLlmReport } from '../llm/client';
 import type { LlmReport } from '../llm/types';
@@ -153,6 +153,7 @@ export function bindPreviews() {
       refreshLlm = response.llm.state === 'pending';
       renderLlmReport(content, response.llm);
     }
+    if (response.htmlWarning) content.prepend(htmlWarningBanner(response.htmlWarning));
     if (preview.disabled?.length) content.append(line('p', disabledText(preview.disabled), 'notice'));
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));

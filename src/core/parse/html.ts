@@ -7,6 +7,7 @@ import { createHtmlPrivacyReader, type HtmlPrivacy } from './html-privacy';
 
 const BLOCKS = new Set(['p', 'div', 'br', 'li', 'tr', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const OMIT = new Set(['head', 'script', 'style', 'template', 'title', 'noscript']);
+const EMBEDDED_ANIMATION_HANDLER = /(?:^|[\s"'`])onanimationstart\s*=/i;
 export const BARE_URL = /https?:\/\/[^\s<>"'）」』，。]+/gi;
 
 interface HtmlInfo {
@@ -16,6 +17,7 @@ interface HtmlInfo {
   anchors: Link[];
   footerAnchors?: Set<Link>;
   active: boolean;
+  unsafeEventHandler: boolean;
   limited: boolean;
   privacy: HtmlPrivacy;
 }
@@ -43,6 +45,7 @@ export function inspectHtml(html: string): HtmlInfo {
   let styleAt = 0;
   let stylesheet = '';
   let active = false;
+  let animationHandler = false;
   let limited = false;
   const resources = createHtmlPrivacyReader();
 
@@ -59,6 +62,9 @@ export function inspectHtml(html: string): HtmlInfo {
         (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) &&
           isScriptSchemeTarget(value)),
       )) active = true;
+      if (attrs.onanimationstart?.trim() || (tag === 'body' && EMBEDDED_ANIMATION_HANDLER.test(attrs.name ?? ''))) {
+        animationHandler = true;
+      }
 
       let hidden = false;
       if (!inertAt) {
@@ -146,11 +152,15 @@ export function inspectHtml(html: string): HtmlInfo {
       html = html.slice(0, read);
     }
   }
-  if (/<body\b[^<>]{0,4096}\bname\s*=\s*"[^"<>]*\bon[a-z]{3,}\s*=[^"<>]*>/i.test(html)) active = true;
+  const malformedEventHandler = /<body\b[^<>]{0,4096}\bname\s*=\s*"[^"<>]*\bon[a-z]{3,}\s*=[^"<>]*>/i.test(html);
   parser.end(html);
+  const unsafeEventHandler = animationHandler || malformedEventHandler;
   const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
   const privacy = resources.finish();
-  return { text, unlinkedText: unlinked.join(''), anchors, footerAnchors, active, ...privacy, limited: limited || privacy.limited };
+  return {
+    text, unlinkedText: unlinked.join(''), anchors, footerAnchors, active: active || unsafeEventHandler,
+    unsafeEventHandler, ...privacy, limited: limited || privacy.limited,
+  };
 }
 
 /** Decode a text fragment without interpreting literal angle brackets as markup. */

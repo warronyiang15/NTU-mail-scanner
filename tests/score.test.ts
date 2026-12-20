@@ -16,6 +16,12 @@ describe('scoreSignals (0–10)', () => {
     expect(scoreSignals([sig('auth', 9), sig('sender', 1)], true).score).toBe(9);
   });
 
+  it('preserves the unsafe event handler score through the content cap', () => {
+    const unsafeHtml = { ...sig('content', 9), id: 'content.unsafe-html-event-handler' };
+    expect(scoreSignals([unsafeHtml, sig('content', -2), sig('auth', -1)], true).score).toBe(9);
+    expect(scoreSignals([unsafeHtml, sig('link', 1)], false).score).toBe(10);
+  });
+
   it('caps the total at 10 and sorts signals by weight', () => {
     const v = scoreSignals([sig('content', 1), sig('auth', 9), sig('content', 6)], true);
     expect(v.score).toBe(10);

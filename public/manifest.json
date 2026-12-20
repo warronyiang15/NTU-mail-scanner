@@ -12,7 +12,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://wmail1.cc.ntu.edu.tw/rc/*"
+        "https://wmail1.cc.ntu.edu.tw/rc/*",
+        "http://localhost:8080/*"
       ],
       "js": [
         "content-ntu-webmail.js"
