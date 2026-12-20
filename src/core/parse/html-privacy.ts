@@ -1,3 +1,4 @@
+import { inspectUrlPrivacy } from '../util/url-privacy';
 import { parseSrcset } from 'srcset';
 import { isBackgroundProperty, readBackgroundUrls, readDeclarations, readInlineValue } from './css-background';
 import {
@@ -15,6 +16,8 @@ export interface ResourceInfo {
   height?: number;
   hidden: boolean;
   suspected: boolean;
+  tracking?: boolean;
+  personal?: boolean;
 }
 
 export interface HtmlPrivacy {
@@ -71,7 +74,8 @@ export function createHtmlPrivacyReader() {
     const example = host.length <= MAX_HTML_EVIDENCE_LENGTH ? host : undefined;
     resourceHost ??= example;
     const resource = { host: example, kind, hidden: false, suspected: false, ...size };
-    resources.set(key, resource);
+    const { tracking, personal } = inspectUrlPrivacy(value);
+    resources.set(key, { ...resource, ...(tracking && { tracking }), ...(personal && { personal }) });
     if (resource.suspected) {
       possiblePixels++;
       pixelHost ??= example;

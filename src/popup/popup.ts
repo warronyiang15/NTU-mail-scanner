@@ -100,9 +100,10 @@ function renderList(box: HTMLElement, s: ListStatus): void {
     s.unverified > 0 ? `未驗證寄件者 ${s.unverified} 封` : '',
   ].filter(Boolean);
   if (notes.length > 0) parts.push(el('div', 'muted small', notes.join(' · ')));
-  if (s.withRemoteResources > 0) {
+  if (s.withRemoteResources || s.withLinkPrivacy) {
     parts.push(el('div', 'privacy-summary small', el('b', '', '隱私'),
-      `外部資源 ${s.withRemoteResources} 封 · 疑似追蹤像素 ${s.withPossiblePixels} 封`));
+      [`外部資源 ${s.withRemoteResources} 封`, `疑似追蹤像素 ${s.withPossiblePixels} 封`,
+        s.withLinkPrivacy ? `連結隱私 ${s.withLinkPrivacy} 封` : ''].filter(Boolean).join(' · ')));
   }
 
   if (s.top.length > 0) {

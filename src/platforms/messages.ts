@@ -27,7 +27,7 @@ export interface PreviewRequest {
 }
 
 export type PreviewResponse =
-  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence'>[]; resources?: ResourceInfo[]; reports?: Item[] }
+  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[]; resources?: ResourceInfo[]; reports?: Item[] }
   | { ok: false; error: 'unavailable' | 'stale' | 'failed' };
 
 export function isPreviewRequest(msg: unknown): msg is PreviewRequest {

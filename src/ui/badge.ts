@@ -1,4 +1,4 @@
-import { PIXEL_ID } from '../core/checks/privacy';
+import { isLinkPrivacy, PIXEL_ID } from '../core/checks/privacy';
 import type { Verdict } from '../core/types';
 import type { Analysis } from '../core/engine';
 import { MIME_UNAVAILABLE } from '../core/preview';
@@ -53,8 +53,8 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   const limited = state.partial || !!state.disabled?.length;
   const { privacy, reasons, incomplete, label } = describeVerdict(v, limited, !!state.containerNotices?.length);
   b.className = 'b ' + (incomplete ? 'pending' : v.level);
-  const pixel = privacy.some(s => s.id === PIXEL_ID);
-  b.textContent = String(v.score) + (limited ? '*' : '') + (pixel ? ' · 隱私' : '');
+  const highlight = privacy.some(s => s.id === PIXEL_ID || isLinkPrivacy(s));
+  b.textContent = String(v.score) + (limited ? '*' : '') + (highlight ? ' · 隱私' : '');
   if (state.vt === 'flagged') {
     b.className = 'b danger';
     b.textContent += ' · VT ⚠';
@@ -67,7 +67,8 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
     ...(state.containerNotices ?? []),
     ...(state.mimeUnavailable ? [MIME_UNAVAILABLE] : []),
     ...reasons.slice(0, 3).map((s) => `• ${s.title}`),
-    ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · '), '無法確認資源是否已載入。'] : []),
+    ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · ')] : []),
+    ...(privacy.some(s => s.category === 'content') ? ['無法確認資源是否已載入。'] : []),
     ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),
   ].join('\n');
 }

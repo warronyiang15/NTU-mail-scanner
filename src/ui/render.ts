@@ -50,6 +50,12 @@ const STYLE = `
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
   .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; overflow-wrap: anywhere; }
   .privacy small { display: block; color: #57606a; margin-top: 4px; }
+  .cleanup { margin-top: 8px; overflow-wrap: anywhere; }
+  .cleanup summary { cursor: pointer; font-weight: 600; }
+  .cleanup ul { max-height: 180px; overflow-y: auto; }
+  .cleanup li { margin: 6px 0; }
+  .cleanup button { margin-left: 8px; background: white; color: #0b5cad; border: 1px solid #8daaca;
+    border-radius: 5px; padding: 3px 8px; cursor: pointer; font: inherit; }
   .domains { overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
   .files { margin-top: 10px; border-top: 1px solid #0002; padding-top: 8px; overflow-wrap: anywhere; }
   .files summary { cursor: pointer; font-weight: 600; }
@@ -75,7 +81,7 @@ export function createPanelRoot(host: HTMLElement): ShadowRoot {
   return root;
 }
 
-export function privacySection(findings: Pick<Signal, 'title' | 'evidence'>[]): HTMLElement {
+export function privacySection(findings: (Pick<Signal, 'title' | 'evidence'> & { category?: Signal['category'] })[]): HTMLElement {
   const section = el('section', 'privacy');
   section.append(el('strong', '', '隱私'));
   for (const { title, evidence } of findings) {
@@ -83,7 +89,12 @@ export function privacySection(findings: Pick<Signal, 'title' | 'evidence'>[]): 
     if (evidence) row.append(' · ', el('bdi', '', evidence));
     section.append(row);
   }
-  section.append(el('small', '', '僅依信件原始碼判斷，無法確認資源是否已載入。'));
+  if (findings.some(s => s.category === 'link')) {
+    section.append(el('small', '', '開啟連結時，網站可能記錄點擊或識別收件者。此提示不影響風險分數。'));
+  }
+  if (findings.some(s => s.category !== 'link')) {
+    section.append(el('small', '', '僅依信件原始碼判斷，無法確認資源是否已載入。'));
+  }
   return section;
 }
 

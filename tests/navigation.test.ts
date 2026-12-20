@@ -438,3 +438,116 @@ describe('dialog', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 });
+
+describe('URL privacy', () => {
+  const tracked = 'https://news.example/article?id=1&utm_source=synthetic-secret&id=2#part';
+  const clean = 'https://news.example/article?id=1&id=2#part';
+
+  function showCleanup() {
+    const panel = document.createElement('div');
+    document.body.prepend(panel);
+    guard.showCleanup('INBOX/7', panel);
+    return panel;
+  }
+
+  it('rechecks identifiers at click time without leaking them or prompting for tracking alone', () => {
+    const link = add(tracked);
+    click(link);
+    expect(native).toHaveBeenCalledOnce();
+    expect(prompt).not.toHaveBeenCalled();
+    link.setAttribute('href', 'https://news.example/?email=synthetic-secret%40example.org');
+    click(link, { button: 1 });
+    const notice = prompt.mock.calls[0]![0];
+    expect(notice.reason).toContain('個人識別');
+    expect(JSON.stringify(notice)).not.toMatch(/synthetic|%40/);
+    answer()(false);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(showCleanup().querySelector('button')).toBeNull();
+  });
+
+  it('limits recipient matches to the active message and target, clearing them on disable', () => {
+    const href = 'https://news.example/course?ref=b12345678';
+    const link = add(href);
+    const source = { href, text: '', host: 'news.example' };
+    guard.setSource('INBOX/7', [source], ['b12345678@ntu.edu.tw']);
+    click(add(href.replace('78', '79')));
+    expect(prompt).not.toHaveBeenCalled();
+    click(link);
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toContain('b12345678');
+    guard.setEnabled(false);
+    guard.setEnabled(true);
+    answer()(true);
+    expect(navigate).not.toHaveBeenCalled();
+    click(link);
+    guard.setSource('INBOX/7', [source], ['b12345678@ntu.edu.tw']);
+    history.replaceState({}, '', show.replace('_uid=7', '_uid=8'));
+    click(link);
+    expect(native).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the default link intact and requests explicit approval for a clean copy', () => {
+    const link = add(tracked);
+    add('https://news.example/reset?token=synthetic&utm_source=test');
+    const panel = showCleanup();
+    expect(panel.querySelectorAll('button')).toHaveLength(1);
+    expect(panel.textContent).toContain('utm_source');
+    expect(panel.innerHTML).not.toMatch(/synthetic|article|#part|id=1/);
+    panel.querySelector('button')!.click();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(prompt.mock.calls[0]![0].reason).toContain('utm_source');
+    answer()(true);
+    answer()(true);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(clean, false);
+    expect(link.getAttribute('href')).toBe(tracked);
+    click(link);
+    expect(native).toHaveBeenCalledOnce();
+  });
+
+  it('removes the preview and invalidates retained controls when leaving the message', () => {
+    add(tracked);
+    const panel = showCleanup();
+    const button = panel.querySelector('button')!;
+    guard.clearEvidence();
+    expect(panel.querySelector('.cleanup')).toBeNull();
+    button.click();
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it('applies current domain blocks, display warnings and exact reputation to the cleaned link', () => {
+    const link = add(tracked);
+    link.textContent = 'www.ntu.edu.tw';
+    guard.setFlagged('INBOX/7', [clean]);
+    const button = showCleanup().querySelector('button')!;
+    button.click();
+    expect(prompt.mock.calls[0]![0]).toMatchObject({
+      reason: expect.stringContaining('VirusTotal'), displayedHost: 'www.ntu.edu.tw',
+    });
+    answer()(false);
+    DEFAULT_CONFIG.userBlockDomains.push('news.example');
+    button.click();
+    expect(prompt.mock.calls[1]![0].action).toBe('block');
+    answer()(true);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['before', 'during', 'policy', 'evidence', 'disable', 'message'])('rejects stale cleanup after %s changes', change => {
+    const link = add(tracked);
+    const button = showCleanup().querySelector('button')!;
+    if (change === 'before') {
+      link.setAttribute('href', tracked + '2');
+      button.click();
+      expect(prompt).not.toHaveBeenCalled();
+      return;
+    }
+    button.click();
+    const approve = answer();
+    if (change === 'during') link.setAttribute('href', tracked + '2');
+    if (change === 'policy') DEFAULT_CONFIG.userBlockDomains.push('news.example');
+    if (change === 'evidence') guard.setFlagged('INBOX/7', [clean]);
+    if (change === 'disable') guard.setEnabled(false);
+    if (change === 'message') history.replaceState({}, '', show.replace('_uid=7', '_uid=8'));
+    approve(true);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+});

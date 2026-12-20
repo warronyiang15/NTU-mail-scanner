@@ -445,3 +445,32 @@ describe('explicit preview', () => {
     expect(await scanner.preview(id!)).toEqual({ ok: false, error: 'stale' });
   });
 });
+
+it('counts link privacy separately, redacts identifiers in previews and keeps unread rows unchanged', async () => {
+  const entry = row('1', 'URL privacy example');
+  const plain = row('2', 'Plain link');
+  tbody().append(entry, plain);
+  fetchMock.mockImplementation(async input =>
+    new URL(String(input)).searchParams.get('_uid') === '1'
+      ? new Response(new Uint8Array(loadFixture('privacy/url-privacy.eml')))
+      : mail('Plain link', 'Article https://news.example/read?email=synthetic-secret%40example.org'));
+  scanner.setEnabled(true);
+  await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(2));
+  const status = scanner.status()!;
+  expect(status).toMatchObject({ withRemoteResources: 0, withLinkPrivacy: 2, withPossiblePixels: 0, top: [] });
+  expect(status.previews.map(p => p.privacy)).toEqual(['link', 'link']);
+  const badge = entry.querySelector<HTMLElement>(BADGE)!;
+  expect(badge.title).toContain('追蹤點擊');
+  expect(badge.title).not.toContain('資源是否已載入');
+  const results = await Promise.all(ids().map(id => scanner.preview(id)));
+  expect(results[0]).toMatchObject({
+    ok: true, warnings: [], privacy: [
+      { title: '2 個連結可能追蹤點擊', evidence: 'news.example' },
+      { title: expect.stringContaining('收件者學號'), evidence: 'news.example' },
+    ],
+  });
+  expect(results[1]).toMatchObject({ ok: true, preview: { text: expect.stringContaining('網址細節已隱藏') } });
+  expect(JSON.stringify([badge.title, status, results])).not.toMatch(/b12345678|synthetic-|utm_|%40/);
+  expect(requested().map(url => url.searchParams.get('_action'))).toEqual(Array(4).fill('viewsource'));
+  expect([entry, plain].every(r => r.classList.contains('unread'))).toBe(true);
+});

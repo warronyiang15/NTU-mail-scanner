@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ALL_CHECKS } from '../src/core/checks';
 import { checkPrivacy, isPrivacySignal } from '../src/core/checks/privacy';
 import { DEFAULT_CONFIG } from '../src/core/config';
-import { analyzeMail } from '../src/core/engine';
+import { analyzeMail, scanMail } from '../src/core/engine';
 import { inspectHtml } from '../src/core/parse/html';
 import { MAX_HTML_ITEMS, MAX_HTML_URL_LENGTH } from '../src/core/parse/html-limits';
 import { createMail } from '../src/core/parse/mail';
@@ -146,4 +146,25 @@ it('reports privacy findings with counts and host-only evidence without requests
   } finally {
     fetchSpy.mockRestore();
   }
+});
+
+it('groups URL privacy per message without modifying the parsed source, local score or pixel heuristic', async () => {
+  const mail = await parseEml(loadFixture('privacy/url-privacy.eml'), DEFAULT_CONFIG);
+  mail.links.push({ ...mail.links[0]!, text: 'duplicate' });
+  const original = JSON.stringify(mail);
+  const verdict = analyzeMail(mail);
+  expect(verdict.score).toBe(0);
+  expect(verdict.signals.filter(isPrivacySignal)).toEqual([
+    expect.objectContaining({ id: 'link.tracking', points: 0, title: '2 個連結可能追蹤點擊' }),
+    expect.objectContaining({ id: 'link.personal-data', points: 0, title: expect.stringMatching(/^2 .*電子信箱.*收件者學號/) }),
+  ]);
+  expect(JSON.stringify(verdict)).not.toMatch(/b12345678|synthetic-|%40|utm_/);
+  expect(JSON.stringify(mail)).toBe(original);
+  const disabled = scanMail(mail, { linkScan: false, attachmentScan: true });
+  expect(disabled.verdict.signals.filter(isPrivacySignal)).toEqual([]);
+  const large = { ...mail, to: Array(MAX_HTML_ITEMS + 1).fill(mail.to[0]) };
+  expect(scanMail(large, { linkScan: true, attachmentScan: true }).coverage).toContain('analysis-limit');
+  const { privacy } = inspectHtml('<img width="32" height="32" src="https://images.example/?gclid=synthetic-id&recipient=synthetic-user">');
+  expect(privacy.resources).toMatchObject([{ tracking: true, personal: true, suspected: false }]);
+  expect(JSON.stringify(privacy)).not.toContain('synthetic-');
 });

@@ -26,7 +26,7 @@ function resourceList(resources: ResourceInfo[]) {
   list.setAttribute('aria-label', '外部資源明細');
   const entries = resources.map((resource, i) => ({ ...resource, number: i + 1 }));
   entries.sort((a, b) => Number(b.suspected) - Number(a.suspected));
-  for (const { number, host, kind, width, height, hidden, suspected } of entries) {
+  for (const { number, host, kind, width, height, hidden, suspected, tracking, personal } of entries) {
     const item = line('li', '', suspected ? 'suspected' : '');
     const heading = line('div', '', 'resource-heading');
     heading.append(line('span', `#${number} ${labels[kind]}`));
@@ -34,6 +34,8 @@ function resourceList(resources: ResourceInfo[]) {
     item.append(heading, line('bdi', host || '主機名稱過長'));
     if (width !== undefined || height !== undefined) item.append(` · ${width ?? '?'} × ${height ?? '?'} px`);
     if (hidden) item.append(' · 已隱藏');
+    if (tracking) item.append(' · 含追蹤特徵');
+    if (personal) item.append(' · 可能含個人識別資料');
     list.append(item);
   }
   return list;
@@ -96,7 +98,7 @@ export function bindPreviews() {
     }
     if (response.privacy?.length) {
       const resources = response.resources;
-      const section = privacySection(resources?.length ? response.privacy.map(({ title }) => ({ title })) : response.privacy);
+      const section = privacySection(resources?.length ? response.privacy.map(s => s.category === 'link' ? s : { title: s.title }) : response.privacy);
       if (resources?.length) section.insertBefore(resourceList(resources), section.lastElementChild);
       content.append(section);
     }
@@ -163,7 +165,7 @@ export function bindPreviews() {
         if (entry.vt) button.append(line('span', entry.vt === 'flagged' ? 'VT ⚠' : entry.vt === 'pending' ? 'VT…' : 'VT?',
           'chip ' + (entry.vt === 'flagged' ? 'danger' : 'caution')));
         if (entry.privacy) {
-          button.append(line('span', entry.privacy === 'pixel' ? '疑似追蹤像素' : '外部資源', 'privacy-tag small'));
+          button.append(line('span', entry.privacy === 'pixel' ? '疑似追蹤像素' : entry.privacy === 'link' ? '連結隱私' : '外部資源', 'privacy-tag small'));
         }
         if (entry.partial) button.append(line('span', '部分', 'muted small'));
         button.append(line('span', '預覽', 'action'));

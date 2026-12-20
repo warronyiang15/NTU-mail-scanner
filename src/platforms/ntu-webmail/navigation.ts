@@ -2,6 +2,8 @@ import { DEFAULT_CONFIG } from '../../core/config';
 import { evaluateLink, riskyFilename, shortenHost } from '../../core/checks/links';
 import { MAX_HTML_ITEMS } from '../../core/parse/html-limits';
 import type { Link } from '../../core/types';
+import { cleanMarketingUrl, createUrlPrivacyInspector, inspectUrlPrivacy } from '../../core/util/url-privacy';
+import { renderCleanLinks, type CleanLinkPreview } from '../../ui/clean-links';
 import { displayedHost } from '../../core/util/confusables';
 import { classifyTarget, type TargetDecision } from '../../core/util/target';
 import { showNavigationDialog, type NavigationNotice } from '../../ui/navigation-dialog';
@@ -34,6 +36,7 @@ interface MessageEvidence extends MessageScope {
   downloads: Set<string>;
   sourceHosts: Map<string, string>;
   flagged: Set<string>;
+  personal: Set<string>;
 }
 
 function currentMessage(): MessageScope | null {
@@ -54,12 +57,27 @@ function readLink(link: MessageLink) {
   };
 }
 
-function noticeFor(link: ReturnType<typeof readLink>, evidence?: MessageEvidence): NavigationNotice | null {
+type Snapshot = ReturnType<typeof readLink>;
+
+function unchanged(a: Snapshot, b: Snapshot) {
+  return a.raw === b.raw && a.resolved === b.resolved && a.label === b.label && a.downloadName === b.downloadName;
+}
+
+function cleaned(link: Snapshot, evidence?: MessageEvidence) {
+  if (!link.decision.host || evidence?.personal.has(link.raw)) return;
+  const clean = cleanMarketingUrl(link.raw);
+  if (!clean) return;
+  const decision = classifyTarget(clean.url);
+  if (!decision.destination || decision.host !== link.decision.host || evidence?.personal.has(clean.url)) return;
+  return { ...link, raw: clean.url, resolved: decision.destination, decision, removed: clean.removed };
+}
+
+function noticeFor(link: Snapshot, evidence?: MessageEvidence, original = link.raw, removed?: string[]): NavigationNotice | null {
   const target = link.decision;
   const { scheme } = target;
   const result = evaluateLink(target, link.label, { config: DEFAULT_CONFIG }, {
-    sourceHost: evidence?.sourceHosts.get(link.raw), downloadName: link.downloadName,
-    sourceDownload: evidence?.downloads.has(link.raw),
+    sourceHost: evidence?.sourceHosts.get(original), downloadName: link.downloadName,
+    sourceDownload: evidence?.downloads.has(original),
   });
   const host = result.invalidDomain ? '' : shortenHost(target.host);
   if (result.action === 'block') {
@@ -73,9 +91,12 @@ function noticeFor(link: ReturnType<typeof readLink>, evidence?: MessageEvidence
     return { scheme, host, action: 'invalid', reason };
   }
 
-  const flagged = host && evidence?.flagged.has(link.raw);
-  if (result.action === 'pass' && !flagged) return null;
+  const flagged = host && (evidence?.flagged.has(link.raw) || evidence?.flagged.has(original));
+  const personal = host && (inspectUrlPrivacy(link.raw).personal || evidence?.personal.has(link.raw));
+  if (result.action === 'pass' && !flagged && !personal && !removed) return null;
   const reasons = result.confirmation.map(signal => CONFIRM_DETAILS[signal.id] ?? signal.title);
+  if (removed) reasons.push('將開啟移除下列追蹤參數的連結：' + removed.join('、'));
+  if (personal) reasons.push('網址可能包含信箱、學號或其他個人識別資料，開啟後網站可能識別你');
   if (flagged) reasons.push('VirusTotal 報告有引擎將此連結標記為惡意或可疑');
   const reference = result.domainWarning?.reference;
   const shown = result.displayMismatch?.shown;
@@ -96,11 +117,14 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
   let enabled = false;
   let generation = 0;
   let evidence: MessageEvidence | undefined;
+  let removeCleanup: (() => void) | undefined;
   let dialog: { close: () => void; revalidate: () => ReturnType<typeof readLink> | null } | undefined;
 
   function clearEvidence() {
     generation++;
     evidence = undefined;
+    removeCleanup?.();
+    removeCleanup = undefined;
     dialog?.close();
   }
 
@@ -108,7 +132,7 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
     const message = currentMessage();
     if (evidence && !sameMessage(evidence, message)) clearEvidence();
     if (!enabled || message?.id !== messageId) return;
-    return evidence ??= { ...message, sourceHosts: new Map(), downloads: new Set(), flagged: new Set() };
+    return evidence ??= { ...message, sourceHosts: new Map(), downloads: new Set(), flagged: new Set(), personal: new Set() };
   }
 
   function refreshDialog() {
@@ -127,12 +151,18 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
     const message = currentMessage();
     if (evidence && !sameMessage(evidence, message)) clearEvidence();
     if (!link || !message?.body.contains(link)) return;
+    review(message, link, event);
+  }
+
+  function review(message: MessageScope, link: MessageLink, event?: MouseEvent, preview?: Snapshot) {
     const page = location.href;
     const snapshot = readLink(link);
-    const notice = noticeFor(snapshot, evidence);
+    const clean = preview && cleaned(snapshot, evidence);
+    if (preview && (!clean || !unchanged(preview, snapshot))) return;
+    const notice = noticeFor(clean ?? snapshot, evidence, snapshot.raw, clean?.removed);
     if (!notice) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    event?.preventDefault();
+    event?.stopImmediatePropagation();
     if (dialog) return;
 
     const noticeKey = JSON.stringify(notice);
@@ -149,10 +179,11 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
           page !== location.href || policy !== domainPolicy() ||
           !sameMessage(message, currentMessage()) || !link.isConnected || !message.body.contains(link)) return null;
       const current = readLink(link);
-      if (current.raw !== snapshot.raw || current.resolved !== snapshot.resolved ||
-          current.label !== snapshot.label || current.downloadName !== snapshot.downloadName ||
-          JSON.stringify(noticeFor(current, evidence)) !== noticeKey) return null;
-      return current;
+      if (!unchanged(current, snapshot)) return null;
+      const next = clean && cleaned(current, evidence);
+      if (clean && (!next || !unchanged(clean, next))) return null;
+      if (JSON.stringify(noticeFor(next ?? current, evidence, current.raw, next?.removed)) !== noticeKey) return null;
+      return next ?? current;
     };
     let removeDialog: (() => void) | undefined;
     const close = () => {
@@ -198,14 +229,17 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
       }
     },
     clearEvidence,
-    setSource(messageId: string, links: readonly Link[]) {
+    setSource(messageId: string, links: readonly Link[], recipients: readonly string[] = []) {
       const current = evidenceFor(messageId);
       if (!current) return;
       const sourceHosts = new Map<string, string>();
       current.downloads.clear();
+      current.personal.clear();
+      const inspectUrl = createUrlPrivacyInspector(recipients);
       for (const link of links.slice(0, MAX_HTML_ITEMS)) {
         const { href, text } = link;
         if (!classifyTarget(href).host) continue;
+        if (inspectUrl(href).personal) current.personal.add(href);
         if ('downloadName' in link && typeof link.downloadName === 'string' && riskyFilename(link.downloadName)) current.downloads.add(href);
         const shown = displayedHost(text);
         const previous = sourceHosts.get(href);
@@ -213,6 +247,29 @@ export function createNavigationGuard(prompt = showNavigationDialog, navigate = 
       }
       current.sourceHosts = sourceHosts;
       refreshDialog();
+    },
+    showCleanup(messageId: string, panel: HTMLElement) {
+      const message = evidenceFor(messageId);
+      if (!message) return;
+      const entries: CleanLinkPreview[] = [];
+      const version = generation;
+      let number = 0;
+      for (const link of message.body.querySelectorAll<MessageLink>('a[href],area[href]')) {
+        if (++number > MAX_HTML_ITEMS) break;
+        const snapshot = readLink(link);
+        const clean = cleaned(snapshot, message);
+        if (!clean) continue;
+        entries.push({
+          number, host: shortenHost(clean.decision.host), removed: clean.removed,
+          review() {
+            if (version !== generation || !enabled || !panel.isConnected ||
+                !sameMessage(message, currentMessage()) || !message.body.contains(link)) return;
+            review(message, link, undefined, snapshot);
+          },
+        });
+      }
+      removeCleanup?.();
+      removeCleanup = entries.length ? renderCleanLinks(panel, entries) : undefined;
     },
     setFlagged(messageId: string, urls: readonly string[]) {
       const current = evidenceFor(messageId);

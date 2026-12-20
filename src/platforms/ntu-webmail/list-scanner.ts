@@ -257,12 +257,12 @@ export function createListScanner(): ListScanner | null {
       if (s.id.startsWith('content.mime-')) {
         notices.add(s.title);
         if (s.evidence) notices.add(s.evidence);
-      } else if (!shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment')) {
+      } else if (!isPrivacySignal(s) && !shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment')) {
         notices.add(s.title.slice(0, 160));
       }
     }
     const warnings = [...notices].slice(0, 20);
-    const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence }) => ({ title, evidence }));
+    const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence, category }) => ({ title, evidence, category }));
     job.canShowReports = !!job.fingerprint && await job.fingerprint === await sha256(raw);
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources,
       ...(job.canShowReports ? { reports: job.reports } : {}) };

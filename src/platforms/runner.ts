@@ -1,5 +1,6 @@
 import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../core/config';
 import { scanMail, type Analysis } from '../core/engine';
+import { MAX_HTML_ITEMS } from '../core/parse/html-limits';
 import { parseEml } from '../core/parse/mime';
 import type { ParsedMail } from '../core/types';
 import { createPanelRoot, renderAnalysis } from '../ui/render';
@@ -59,7 +60,10 @@ export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<ty
       const active = adapter.getOpenMessage();
       if (enabled && current === generation && mail && active?.id === msg.id) {
         const panel = showPanel(active, scanMail(mail, policy));
-        if (policy.linkScan && mail.source === 'eml') navigation?.setSource(msg.id, mail.links);
+        if (policy.linkScan && navigation) {
+          navigation.setSource(msg.id, mail.links, mail.to.slice(0, MAX_HTML_ITEMS).map(recipient => recipient.address));
+          if (mail.to.length <= MAX_HTML_ITEMS) navigation.showCleanup(msg.id, panel);
+        }
         stop = startReports(mail, policy, 'open', msg.id,
           () => enabled && current === generation && panel.isConnected && adapter.getOpenMessage()?.id === msg.id,
           (items, urls) => {

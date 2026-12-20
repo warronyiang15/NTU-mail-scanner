@@ -1,3 +1,4 @@
+import { createUrlPrivacyInspector } from './util/url-privacy';
 import { inspectHtml, type MailWithHtml } from './parse/html';
 import { MAX_HTML_ITEMS, hasLinkAnalysisLimit } from './parse/html-limits';
 import { classifyTarget } from './util/target';
@@ -97,10 +98,16 @@ export function buildPreview(mail: MailWithHtml, partial: boolean, analysis?: An
     attachmentSuffixes.push(parsed.displaySuffix);
     return parsed.displayName;
   });
+  const inspectUrl = createUrlPrivacyInspector(mail.to.slice(0, MAX_HTML_ITEMS).map(recipient => recipient.address));
   const excerpt = (s: string) => {
-    if (s.length <= MAX_TEXT) return s;
-    truncated = true;
-    return s.slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, '');
+    truncated ||= s.length > MAX_TEXT;
+    return s.slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, '')
+      .replace(/(?:https?:)?\/\/[^\s<>"'）」』，。]+/gi, raw => {
+        const { tracking, personal } = inspectUrl(raw);
+        if (!tracking && !personal && !/[?#@]/.test(raw)) return raw;
+        const { host } = classifyTarget(raw);
+        return host ? '〔' + host + '，網址細節已隱藏〕' : '〔網址已隱藏〕';
+      });
   };
   return {
     text: excerpt(text),

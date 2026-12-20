@@ -1,9 +1,11 @@
 import type { RawEmail } from 'postal-mime';
 import { ALL_CHECKS } from './checks';
+import { checkUrlPrivacy } from './checks/privacy';
 import { checkLinks, inspectLinks } from './checks/links';
 import { checkMimeConsistency, inspectMimeConsistency } from './checks/mime-consistency';
 import { checkAttachments, inspectAttachments } from './checks/attachments';
 import { DEFAULT_CONFIG, DEFAULT_POLICY, type ScanPolicy } from './config';
+import { MAX_HTML_ITEMS } from './parse/html-limits';
 import { inspectHtml, type MailWithHtml } from './parse/html';
 import { parseEml } from './parse/mime';
 import { scoreSignals } from './score';
@@ -39,11 +41,11 @@ export function analyzeMailDetailed(
   }
   if (mail.source === 'dom') coverage.push('dom-only');
   if (mail.sourceCapped) coverage.push('source-cap');
-  if (mail.htmlInfo?.limited) coverage.push('analysis-limit');
+  if (mail.htmlInfo?.limited || (policy.linkScan && mail.to.length > MAX_HTML_ITEMS)) coverage.push('analysis-limit');
   for (const check of checks) {
     try {
+      if (!policy.linkScan && (check === checkLinks || check === checkUrlPrivacy)) continue;
       if (check === checkLinks) {
-        if (!policy.linkScan) continue;
         const result = inspectLinks(mail, ctx);
         domains = result.domains;
         displayMismatch = result.displayMismatch;
