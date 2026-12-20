@@ -3,9 +3,12 @@ import { parseMessageLocation } from '../platforms/ntu-webmail/roundcube';
 import { fileMode, HASH, hashName, MAX_FILE, MAX_FILES, MAX_LINKS, urlDecision, sanitizeOptions, sha256, uploadName, validOptions } from './policy';
 import { ReputationQueue, type Job } from './queue';
 import { OFF, ORIGIN, PORT, type Options, type RequestItem, type Scope } from './types';
+import { createLlmWorker } from '../llm/worker';
+import { LLM_ORIGIN } from '../llm/types';
 
 const store = chrome.storage.local;
 const restricted = store.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).then(() => true, () => false);
+const llm = createLlmWorker(store, restricted);
 const popup = chrome.runtime.getURL('popup/popup.html');
 const mail = 'https://wmail1.cc.ntu.edu.tw/rc/';
 const keyPattern = /^[a-f0-9]{64}$/i;
@@ -229,7 +232,25 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     return true;
   }
   if (msg?.type === 'settings/read') {
-    void current().then(({ settings }) => respond({ settings }), () => respond({ settings: withDefaults(null) }));
+    void current().then(async ({ settings }) => {
+      const policy = await llm.settings().catch(() => undefined);
+      respond({ settings: { ...settings, ...(policy && { llm: policy }) } });
+    }, () => respond({ settings: withDefaults(null) }));
+    return true;
+  }
+  if (msg?.type === 'llm/save' && sender.url === popup) {
+    void llm.save(msg).then(respond, () => respond(false));
+    return true;
+  }
+  if (msg?.type === 'llm/score') {
+    const source = sender.url === popup ? 'manual' : msg.source === 'list' ? 'list' : 'open';
+    if (source !== 'manual') {
+      const loc = parseMessageLocation(sender.url!);
+      if (source === 'open' && (!loc || msg.id !== loc.mbox + '/' + loc.uid)) return;
+      if (source === 'list' && (loc || sender.frameId !== 0 || typeof msg.id !== 'string' ||
+          msg.id.length > 512 || !/^.+\/[1-9]\d{0,9}$/.test(msg.id))) return;
+    }
+    void llm.score(msg, source).then(respond, () => respond({ state: 'failed' }));
     return true;
   }
   if (msg?.type === 'vt/save' && sender.url === popup) {
@@ -244,6 +265,10 @@ function changed() {
     interrupted.add(identity(context));
   }
   queue.reset();
+  notifySettingsChanged();
+}
+
+function notifySettingsChanged() {
   const notification = { type: 'settings/changed' };
   void chrome.runtime.sendMessage(notification).catch(() => {});
   void chrome.tabs.query({}).then(tabs => {
@@ -251,11 +276,22 @@ function changed() {
   });
 }
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && Object.keys(changes).some(k => ['vt', 'vtKey', 'settings', 'vtInvalid', 'vtRevision'].includes(k))) changed();
+  if (area !== 'local') return;
+  const keys = Object.keys(changes);
+  const vtChanged = keys.some(k => ['vt', 'vtKey', 'settings', 'vtInvalid', 'vtRevision'].includes(k));
+  const llmChanged = keys.some(k => ['llmOptions', 'llmKey', 'llmRevision', 'settings'].includes(k));
+  if (llmChanged) llm.reset();
+  if (vtChanged) changed();
+  else if (llmChanged) notifySettingsChanged();
 });
 chrome.permissions.onRemoved.addListener(permissions => {
   if (permissions.origins?.includes(ORIGIN)) changed();
+  if (permissions.origins?.includes(LLM_ORIGIN)) {
+    llm.reset();
+    notifySettingsChanged();
+  }
 });
 chrome.permissions.onAdded.addListener(permissions => {
   if (permissions.origins?.includes(ORIGIN)) changed();
+  if (permissions.origins?.includes(LLM_ORIGIN)) notifySettingsChanged();
 });

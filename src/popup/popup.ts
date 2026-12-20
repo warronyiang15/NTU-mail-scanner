@@ -1,5 +1,7 @@
 import { bindPreviews } from './preview';
 import { bindReputation } from './reputation';
+import { bindLlm } from './llm';
+import { showLlmScore } from '../llm/client';
 import { startReports, verifyAttachments } from '../reputation/client';
 import { showReports } from '../ui/reputation';
 import { DEFAULT_CONFIG, samePolicy } from '../core/config';
@@ -156,11 +158,13 @@ const toggles: Record<LocalKey, HTMLInputElement> = {
 
 let settings = DEFAULT_SETTINGS;
 const updateReputation = bindReputation(applySettings);
+const updateLlm = bindLlm(applySettings);
 
 function applySettings(next: Settings) {
   const changed = !samePolicy(settings, next);
   settings = next;
   updateReputation(next);
+  updateLlm(next);
   for (const key of Object.keys(toggles) as LocalKey[]) toggles[key].checked = next[key];
   if (changed || !next.listScan) updatePreviews(undefined, null);
   if (changed) refreshManual?.();
@@ -215,10 +219,13 @@ async function scan(raw: string | File): Promise<void> {
     const id = crypto.randomUUID();
     refreshManual = () => {
       stopReports?.();
-      renderAnalysis(resultRoot, scanMail(mail, settings));
+      const analysis = scanMail(mail, settings);
+      renderAnalysis(resultRoot, analysis);
       const panel = resultRoot.querySelector<HTMLElement>('.panel')!;
-      stopReports = startReports(mail, settings, 'manual', id, () => current === generation && panel.isConnected,
+      const valid = () => current === generation && panel.isConnected;
+      stopReports = startReports(mail, settings, 'manual', id, valid,
         items => showReports(panel, items, () => stopReports?.refresh()));
+      showLlmScore(panel, mail, analysis, settings, id, valid, 'manual');
     };
     refreshManual();
   } catch (err) {

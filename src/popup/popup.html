@@ -90,15 +90,19 @@
       .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
       .error { color: var(--danger); }
       footer { text-align: center; }
-      #vt { overflow-wrap: anywhere; }
-      #vt label { display: block; margin-top: 9px; font-weight: 600; }
-      #vt input[type=search], #vt input[type=password] { width: 100%; padding: 6px; }
-      #vt small { display: block; color: var(--muted); font-size: 12px; }
-      #vt-url-settings { margin:12px 0; padding:6px 10px 10px; border:1px solid var(--line); border-radius:8px; }
-      #vt-url-settings legend { font-weight:600; }
-      #vt-url-settings small { padding-left:23px; }
-      #vt-url-settings label { cursor:pointer; }
-      #vt-url-settings input { accent-color:var(--accent); }
+      .service-settings { overflow-wrap: anywhere; }
+      .service-settings label { display: block; margin-top: 9px; font-weight: 600; }
+      #vt input[type=search], .service-settings input[type=password] { width: 100%; padding: 6px; }
+      .service-settings small { display: block; color: var(--muted); font-size: 12px; }
+      .service-settings fieldset { margin: 12px 0; padding: 6px 10px 10px; border: 1px solid var(--line); border-radius: 8px; }
+      .service-settings legend { font-weight: 600; }
+      .service-settings fieldset small { padding-left: 23px; }
+      .service-settings fieldset label { cursor: pointer; }
+      .service-settings fieldset input { accent-color: var(--accent); }
+      .service-status { font-weight: 500; margin-left: 4px; color: #405979; }
+      #reader-content .llm { margin-bottom: 8px; padding: 8px; border: 1px solid #8daaca;
+                             border-radius: 6px; background: #f1f5fb; color: #243b53; overflow-wrap: anywhere; }
+      #reader-content .llm small { display: block; margin-top: 4px; }
       #vt-always:checked { accent-color:var(--caution); }
       #vt-selection { margin-top: 8px; }
       #vt-selection [hidden] { display: none; }
@@ -115,7 +119,6 @@
       #vt-types input { accent-color: var(--accent); }
       #vt-types b { display: block; margin-top: 5px; }
       #vt-selected { margin-top: 6px; color: #784500; }
-      #vt-status { font-weight: 500; margin-left: 4px; color: #405979; }
     </style>
   </head>
   <body>
@@ -138,7 +141,7 @@
           <input type="checkbox" id="opt-list" />
           <span>
             <b>自動掃描未讀信件</b>
-            <small>只掃描本頁未讀信件。掃描與純文字預覽各讀取前 256 KB，不會開啟信件。</small>
+            <small>只掃描本頁未讀信件。掃描與純文字預覽各讀取前 256 KB，不會開啟信件。關閉此項後，可保留「開啟信件時掃描」。</small>
           </span>
         </label>
         <label class="toggle">
@@ -171,8 +174,8 @@
         <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
         <div id="result"></div>
       </details>
-      <details id="vt" class="card">
-        <summary>VirusTotal <span id="vt-status"></span></summary>
+      <details id="vt" class="card service-settings">
+        <summary>VirusTotal <span id="vt-status" class="service-status"></span></summary>
         <small>儲存後套用至未讀、開啟及手動檢查的信件。關閉連結或附件掃描也會停用對應查詢。公開 API 僅限符合服務條款的非商業用途。</small>
         <label><input type="checkbox" id="vt-enabled"> 啟用 VirusTotal</label>
         <label for="vt-key">API 金鑰</label>
@@ -207,6 +210,29 @@
         <div class="row"><button class="primary" id="vt-save">儲存授權</button><button id="vt-forget">停用並忘記金鑰</button></div>
         <small>停用無法收回已傳送的資料。</small>
         <div id="vt-feedback" role="status"></div>
+      </details>
+      <details id="llm" class="card service-settings">
+        <summary>OpenAI 檢查 <span id="llm-status" class="service-status"></span></summary>
+        <small>將下列選擇的資料傳給 OpenAI。結果獨立於本機分數與 VirusTotal。API 與網站查詢可能收費。</small>
+        <label><input type="checkbox" id="llm-enabled"> 啟用 OpenAI 檢查</label>
+        <label><input type="checkbox" id="llm-unread"> 自動以 OpenAI 檢查未讀信件</label>
+        <small>需同時開啟「自動掃描未讀信件」。關閉此項時，OpenAI 只在開啟信件或手動掃描時執行。</small>
+        <label for="llm-key">OpenAI API 金鑰</label>
+        <input id="llm-key" type="password" autocomplete="off" maxlength="503" placeholder="輸入個人 OpenAI API 金鑰">
+        <small>金鑰只儲存在這個瀏覽器的擴充功能中。</small>
+        <fieldset>
+          <legend>允許傳送的資料</legend>
+          <label><input type="checkbox" id="llm-body"> 主旨與純文字內文摘錄</label>
+          <small>依格式遮蔽部分網址、信箱及學號。摘錄仍可能包含姓名、電話或其他敏感資訊。</small>
+          <label><input type="checkbox" id="llm-sender"> 寄件網域及本機認證與寄件者警示</label>
+          <label><input type="checkbox" id="llm-attachments"> 附件副檔名、大小及本機警示</label>
+          <label><input type="checkbox" id="llm-attachmentText" disabled> 含 UTF-8 TXT / CSV 的文字摘錄</label>
+          <small>附件以摘錄或摘要檢查，完整檔案留在本機。關閉附件掃描時停用這些項目。</small>
+          <label><input type="checkbox" id="llm-websites"> 查詢連結網域的公開風險紀錄</label>
+          <small>僅傳送基本網域給 OpenAI 網頁搜尋。關閉連結掃描時停用。</small>
+        </fieldset>
+        <div class="row"><button class="primary" id="llm-save">儲存授權</button><button id="llm-forget">停用並忘記金鑰</button></div>
+        <div id="llm-feedback" role="status"></div>
       </details>
     </main>
 

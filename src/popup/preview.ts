@@ -4,6 +4,8 @@ import type { Item } from '../reputation/types';
 import type { ResourceInfo } from '../core/parse/html-privacy';
 import { attachmentList, disabledText, domainList, privacySection } from '../ui/render';
 import { PREVIEW_REQUEST, type PreviewRequest, type PreviewResponse } from '../platforms/messages';
+import { renderLlmReport } from '../llm/client';
+import type { LlmReport } from '../llm/types';
 
 type Entry = ListStatus['previews'][number];
 
@@ -55,6 +57,8 @@ export function bindPreviews() {
   let refreshReports = false;
   let pending: 'poll' | 'reload' | undefined;
   let queuedReload = false;
+  let refreshLlm = false;
+  let pendingLlm: typeof selection;
 
   function close() {
     if (!selection) return;
@@ -63,6 +67,8 @@ export function bindPreviews() {
     pending = undefined;
     queuedReload = false;
     refreshReports = false;
+    refreshLlm = false;
+    pendingLlm = undefined;
     reader.hidden = true;
     subject.textContent = '';
     content.replaceChildren();
@@ -82,6 +88,27 @@ export function bindPreviews() {
   function displayReports(items: Item[]) {
     refreshReports = items.some(item => item.state === 'pending' || item.state === 'ask');
     showReports(content, items, () => void requestReports(true));
+  }
+
+  async function requestLlmReport() {
+    if (!selection || pendingLlm) return;
+    const request = selection;
+    pendingLlm = request;
+    try {
+      const result: LlmReport | null = await chrome.tabs.sendMessage(request.tabId,
+        { type: 'llm/preview', id: request.id }, { frameId: 0 });
+      if (selection !== request) return;
+      refreshLlm = result?.state === 'pending';
+      if (result) renderLlmReport(content, result);
+      else content.querySelector('.llm')?.remove();
+    } catch {
+      if (selection === request) {
+        refreshLlm = false;
+        renderLlmReport(content, { state: 'failed' });
+      }
+    } finally {
+      if (pendingLlm === request) pendingLlm = undefined;
+    }
   }
 
   async function requestReports(reload: boolean) {
@@ -122,6 +149,10 @@ export function bindPreviews() {
     }
     const { preview, warnings } = response;
     if (response.reports) displayReports(response.reports);
+    if (response.llm) {
+      refreshLlm = response.llm.state === 'pending';
+      renderLlmReport(content, response.llm);
+    }
     if (preview.disabled?.length) content.append(line('p', disabledText(preview.disabled), 'notice'));
     if (preview.partial) content.append(line('p', '內容不完整，可能缺少部分內文、連結或附件。', 'notice'));
     if (preview.truncated) content.append(line('p', '預覽已省略超出長度或數量限制的內容。', 'muted small'));
@@ -174,6 +205,7 @@ export function bindPreviews() {
   return (tabId: number | undefined, status: ListStatus | null) => {
     const entries = status?.enabled && !status.unreadUnknown ? status.previews ?? [] : [];
     if (selection?.tabId === tabId && refreshReports) void requestReports(false);
+    if (selection?.tabId === tabId && refreshLlm) void requestLlmReport();
     const key = JSON.stringify([tabId, entries]);
     if (key === listKey) return;
     listKey = key;

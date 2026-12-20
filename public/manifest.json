@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "本機檢查 NTU Mail 的可疑連結與附件，可選擇啟用 VirusTotal 查詢。",
   "background": { "service_worker": "worker.js", "type": "module" },
-  "optional_host_permissions": ["https://www.virustotal.com/*"],
+  "optional_host_permissions": ["https://www.virustotal.com/*", "https://api.openai.com/*"],
   "action": {
     "default_title": "NTU Mail Scanner",
     "default_popup": "popup/popup.html"

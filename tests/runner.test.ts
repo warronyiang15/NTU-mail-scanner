@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { startScanner } from '../src/platforms/runner';
+import { DEFAULT_POLICY } from '../src/core/config';
+import { LLM_OPTIONS } from '../src/llm/types';
 import { loadFixture } from './helpers';
 
 it('ignores a delayed source response after rapid changes to opened-mail scanning', async () => {
@@ -31,5 +33,34 @@ it('ignores a delayed source response after rapid changes to opened-mail scannin
   } finally {
     scanner.setEnabled(false);
     anchor.remove();
+  }
+});
+
+it('adds an independent AI score after rendering the opened-mail local verdict', async () => {
+  const anchor = document.createElement('div');
+  document.body.append(anchor);
+  let reply!: (value: unknown) => void;
+  const provider = new Promise(resolve => { reply = resolve; });
+  const sendMessage = vi.fn(() => provider);
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  const scanner = startScanner({
+    name: 'test', getOpenMessage: () => ({ id: 'INBOX/23', anchor }),
+    fetchRawEml: async () => loadFixture('attachments/signature-mismatch.eml'), readFromDom: () => null,
+  });
+  const view = () => document.querySelector('[data-ntu-mail-scanner]')?.shadowRoot;
+  try {
+    scanner.setEnabled(true, { ...DEFAULT_POLICY, llm: {
+      ...LLM_OPTIONS, enabled: true, body: true, configured: true, ready: true, revision: 'test',
+    } });
+    await vi.waitFor(() => expect(view()?.querySelector('.llm')?.textContent).toContain('分析中'));
+    expect(view()?.querySelector('.score')?.textContent).toBe('3/10');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'llm/score', id: 'INBOX/23', revision: 'test' }));
+    reply({ state: 'done', score: 8, reasons: ['credentials'] });
+    await vi.waitFor(() => expect(view()?.querySelector('.llm')?.textContent).toContain('8/10'));
+    expect(view()?.querySelector('.score')?.textContent).toBe('3/10');
+  } finally {
+    scanner.setEnabled(false);
+    anchor.remove();
+    vi.unstubAllGlobals();
   }
 });

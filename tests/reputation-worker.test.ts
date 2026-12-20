@@ -1,15 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { OFF, PORT, type Options, type RequestItem, type Scope } from '../src/reputation/types';
 import { sha256 } from '../src/reputation/policy';
+import { LLM_OPTIONS } from '../src/llm/types';
 
 const popup = { id: 'own', url: 'chrome-extension://own/popup/popup.html' };
 const mail = { id: 'own', tab: { id: 3 }, frameId: 0, url: 'https://wmail1.cc.ntu.edu.tw/rc/' };
 const secret = 'c'.repeat(64);
 const hash: RequestItem = { kind: 'hash', index: 0, size: 3, value: 'a'.repeat(64) };
 
-async function worker() {
+async function worker(storage: Record<string, unknown> = {}) {
   vi.resetModules();
-  const storage: Record<string, unknown> = {};
   const keys: string[] = [];
   const storageChanged = vi.fn();
   const connect = vi.fn();
@@ -23,7 +23,7 @@ async function worker() {
       Object.assign(storage, patch);
       storageChanged.mock.calls[0]![0](patch, 'local');
     },
-    remove: async (keys: string[]) => { for (const key of keys) delete storage[key]; },
+    remove: async (keys: string | string[]) => { for (const key of [keys].flat()) delete storage[key]; },
   };
   const contains = vi.fn(async () => true);
   const notify = vi.fn(async () => {});
@@ -68,6 +68,116 @@ async function worker() {
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+
+const llmKey = 'sk-test-example-key-0000';
+it('reuses an OpenAI report after a worker restart and bypasses it for changed privacy settings', async () => {
+  const first = await worker();
+  const options = { ...LLM_OPTIONS, enabled: true, unread: true, body: true };
+  expect(await first.ask({ type: 'llm/save', key: llmKey, options })).toBe(true);
+  first.fetch.mockResolvedValueOnce(llmResponse({ score: 4, reasons: ['urgency'] }));
+  const evidence = { body: 'Synthetic cache test' };
+  const request = { type: 'llm/score', evidence, revision: (await first.read()).llm.revision };
+  expect(await first.ask({ ...request, source: 'list', id: 'INBOX/23' }, mail)).toMatchObject({ state: 'done', score: 4 });
+  expect(JSON.stringify(first.storage.llmReports)).not.toMatch(/Synthetic cache test|sk-test-example/);
+
+  const restarted = await worker(first.storage);
+  expect(await restarted.ask(request)).toMatchObject({ state: 'done', score: 4 });
+  expect(restarted.fetch).not.toHaveBeenCalled();
+  expect(await restarted.ask({ type: 'llm/save', options: { ...options, sender: true } })).toBe(true);
+  restarted.fetch.mockResolvedValueOnce(llmResponse({ score: 2, reasons: [] }));
+  expect(await restarted.ask({ ...request, revision: (await restarted.read()).llm.revision })).toMatchObject({ state: 'done', score: 2 });
+  expect(await restarted.ask({ type: 'llm/save', forget: true })).toBe(true);
+  expect(restarted.storage.llmReports).toBeUndefined();
+});
+
+it.each([
+  [429, 'insufficient_quota', 'quota'], [429, 'project_spend_limit_exceeded', 'quota'],
+  [429, 'rate_limit_exceeded', 'rate'], [503, 'server_is_overloaded', 'overloaded'],
+])('reports OpenAI HTTP %i (%s) separately from local concurrency', async (status, code, state) => {
+  const w = await worker();
+  await w.ask({ type: 'llm/save', key: llmKey, options: { ...LLM_OPTIONS, enabled: true, body: true } });
+  w.fetch.mockResolvedValueOnce(Response.json({ error: { code, message: 'Provider details' } }, { status }));
+  expect(await w.ask({ type: 'llm/score', revision: (await w.read()).llm.revision,
+    evidence: { body: 'Test message' } })).toEqual({ state });
+});
+
+const llmResponse = (value: object, search = false) => Response.json({
+  status: 'completed', output: [
+    ...(search ? [{ type: 'web_search_call', status: 'completed',
+      action: { sources: [{ url: 'https://urlhaus.abuse.ch/host/example.com/' }] } }] : []),
+    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] },
+  ],
+});
+
+it('requires both unread switches and a top-frame mailbox for background OpenAI checks', async () => {
+  const w = await worker();
+  const options = { ...LLM_OPTIONS, enabled: true, body: true };
+  expect(await w.ask({ type: 'llm/save', key: llmKey, options })).toBe(true);
+  const job = { type: 'llm/score', source: 'list', id: 'INBOX/23', evidence: { body: 'Test message' } };
+  expect(await w.ask({ ...job, revision: (await w.read()).llm.revision }, mail)).toEqual({ state: 'disabled' });
+  expect(await w.ask({ type: 'llm/save', options: { ...options, unread: true } })).toBe(true);
+  const request = { ...job, revision: (await w.read()).llm.revision };
+  const iframe = { ...mail, frameId: 1 };
+  expect(await w.ask(request, iframe)).toBeUndefined();
+  w.storage.settings = { listScan: false };
+  expect(await w.ask(request, mail)).toEqual({ state: 'disabled' });
+  expect(w.fetch).not.toHaveBeenCalled();
+  w.storage.settings = { listScan: true };
+  w.fetch.mockResolvedValueOnce(llmResponse({ score: 0, reasons: [] }));
+  expect(await w.ask(request, mail)).toEqual({ state: 'done', score: 0, reasons: [] });
+});
+
+it('keeps the optional AI key in trusted storage and sends only permitted inputs', async () => {
+  const w = await worker();
+  const message = { type: 'llm/score', evidence: {
+    body: 'hello person@example.net https://example.net/?private=token',
+    sender: { domain: 'example.org' },
+    attachments: [{ suffix: '.txt', text: 'private attachment' }],
+    domains: ['example.net'],
+  } };
+  expect(await w.ask(message)).toEqual({ state: 'disabled' });
+  const save = { type: 'llm/save', key: llmKey, options: { ...LLM_OPTIONS, enabled: true, body: true } };
+  expect(await w.ask(save, mail)).toBeUndefined();
+  expect(await w.ask({ ...save, options: { ...LLM_OPTIONS, enabled: true } })).toBe(false);
+  expect(await w.ask(save)).toBe(true);
+  const llm = (await w.read()).llm;
+  expect(JSON.stringify([llm, w.notify.mock.calls])).not.toContain(llmKey);
+  expect(await w.ask({ ...message, revision: llm.revision }, mail)).toBeUndefined();
+  w.fetch.mockResolvedValueOnce(llmResponse({ score: 2, reasons: [] }));
+  const payload = { ...message, revision: llm.revision };
+  expect(await w.ask(payload)).toEqual({ state: 'done', score: 2, reasons: [] });
+  expect(await w.ask(payload)).toEqual({ state: 'done', score: 2, reasons: [] });
+  expect(w.fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = w.fetch.mock.calls[0]!;
+  expect(url).toBe('https://api.openai.com/v1/responses');
+  const request = JSON.parse(String(init?.body));
+  expect(request.store).toBe(false);
+  expect(request.tools).toBeUndefined();
+  expect(JSON.parse(request.input)).toEqual({ body: 'hello [EMAIL] [URL]' });
+  expect(await w.ask({ type: 'llm/save', forget: true })).toBe(true);
+  expect(w.storage.llmKey).toBeUndefined();
+  expect(await w.ask(payload)).toEqual({ state: 'disabled' });
+});
+
+it('isolates website lookup and drops attachments after the local attachment toggle is disabled', async () => {
+  const w = await worker();
+  w.storage.settings = { attachmentScan: false };
+  const options = { ...LLM_OPTIONS, enabled: true, body: true, websites: true, attachments: true, attachmentText: true };
+  expect(await w.ask({ type: 'llm/save', key: llmKey, options })).toBe(true);
+  const llm = (await w.read()).llm;
+  const opened = { ...mail, url: 'https://wmail1.cc.ntu.edu.tw/rc/?_task=mail&_action=show&_uid=23&_mbox=INBOX' };
+  w.fetch.mockResolvedValueOnce(llmResponse({ reported: ['example.com', 'unrelated.org'] }, true))
+    .mockResolvedValueOnce(llmResponse({ score: 6, reasons: ['destination'] }));
+  expect(await w.ask({ type: 'llm/score', id: 'INBOX/23', revision: llm.revision, evidence: {
+    body: 'Private message', domains: ['tracking.example.com', '192.168.1.1', 'example.org/?secret=1'],
+    attachments: [{ suffix: '.txt', text: 'Private attachment' }],
+  } }, opened)).toEqual({ state: 'done', score: 6, reasons: ['destination'], website: 'reported' });
+  const [search, score] = w.fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  expect(search.tools).toMatchObject([{ type: 'web_search' }]);
+  expect(JSON.parse(search.input)).toEqual({ domains: ['example.com'] });
+  expect(score.tools).toBeUndefined();
+  expect(JSON.parse(score.input)).toEqual({ body: 'Private message', reportedDomains: ['example.com'] });
+});
 
 it('protects credentials and exposes only validated non-secret settings', async () => {
   const w = await worker();

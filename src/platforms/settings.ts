@@ -4,7 +4,7 @@ export interface Settings extends ScanPolicy {
   listScan: boolean;
   openScan: boolean;
 }
-export type LocalKey = Exclude<keyof Settings, 'vt'>;
+export type LocalKey = Exclude<keyof Settings, 'vt' | 'llm'>;
 export const DEFAULT_SETTINGS: Settings = { listScan: true, openScan: true, ...DEFAULT_POLICY };
 
 export function withDefaults(stored: unknown): Settings {

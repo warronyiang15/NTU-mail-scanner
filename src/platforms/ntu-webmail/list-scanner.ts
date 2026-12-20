@@ -13,6 +13,8 @@ import type { PreviewResponse } from '../messages';
 import { createQueue } from '../queue';
 import { fetchRawMail } from './fetch-raw';
 import { messageRowState, rowShowsSubject, uidFromRowId } from './roundcube';
+import { requestLlmScore } from '../../llm/client';
+import type { LlmReport } from '../../llm/types';
 
 const MAX_BYTES = 256 * 1024;
 const CONCURRENCY = 2;
@@ -29,6 +31,7 @@ interface EligibleRow {
 interface ActiveRow extends EligibleRow {
   stopReports?: ReturnType<typeof startReports>;
   reports?: Item[];
+  llm?: LlmReport;
   fingerprint?: Promise<string>;
   canShowReports?: boolean;
   badge?: HTMLElement;
@@ -115,6 +118,7 @@ export interface ListScanner {
   status(): ListStatus | null;
   preview(id: string): Promise<PreviewResponse>;
   reports(id: string, reload?: boolean): Item[];
+  llmReport(id: string): LlmReport | undefined;
 }
 
 /** Pre-scan the current top-frame list, with a shared two-request queue for scans and previews. */
@@ -126,9 +130,12 @@ export function createListScanner(): ListScanner | null {
   const cache = new Map<string, ListEntry>();
   const active = new Map<HTMLTableRowElement, ActiveRow>();
   const queue = createQueue(CONCURRENCY);
+  const llmQueue = createQueue(1);
   let previous: ReturnType<typeof readList> = null;
   let observer: MutationObserver | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const checkUnreadWithLlm = () => !!(policy.llm?.enabled && policy.llm.unread);
 
   function retire(job: ActiveRow): void {
     job.stopReports?.();
@@ -146,6 +153,10 @@ export function createListScanner(): ListScanner | null {
       slot.prepend(job.badge);
     }
     setBadge(job.badge, job.entry?.state ?? { kind: 'pending' });
+    if (job.llm) {
+      const label = job.llm.state === 'done' ? `${job.llm.score}/10` : job.llm.state === 'pending' ? '分析中…' : '請見純文字預覽';
+      job.badge.title += `\nOpenAI 檢查：${label}`;
+    }
   }
 
   function refresh(mutations = observer?.takeRecords() ?? []): ReturnType<typeof readList> {
@@ -168,7 +179,7 @@ export function createListScanner(): ListScanner | null {
       if (active.has(row.row)) continue;
       const job: ActiveRow = { ...row };
       const cached = cache.get(row.key);
-      if (!policy.vt?.enabled && cached && rowShowsSubject(row.subjectText, cached.subject)) job.entry = cached;
+      if (!policy.vt?.enabled && !checkUnreadWithLlm() && cached && rowShowsSubject(row.subjectText, cached.subject)) job.entry = cached;
       active.set(row.row, job);
       added = true;
     }
@@ -194,13 +205,14 @@ export function createListScanner(): ListScanner | null {
         const mail = await parseEml(raw, DEFAULT_CONFIG, { sourceCapped: raw.byteLength >= MAX_BYTES, verifyFiles: verifyAttachments(policy) });
         if (!isCurrent(job)) return;
         if (rowShowsSubject(job.subjectText, mail.subject)) {
-          const { verdict, coverage, disabled, attachments } = scanMail(mail, policy);
+          const analysis = scanMail(mail, policy);
+          const { verdict, coverage, disabled, attachments } = analysis;
           const partial = coverage.length > 0;
           const containerNotices = [...new Set(attachments.map(containerNotice).filter(Boolean))];
           const mimeUnavailable = coverage.includes('mime-unavailable');
           entry = { subject: mail.subject, state: { kind: 'done', verdict, partial, disabled, containerNotices, mimeUnavailable } };
+          if (policy.vt?.enabled || checkUnreadWithLlm()) job.fingerprint = sha256(raw).catch(() => '');
           if (policy.vt?.enabled) {
-            job.fingerprint = sha256(raw).catch(() => '');
             job.entry = entry;
             job.stopReports = startReports(mail, policy, 'list', job.mbox + '/' + job.uid, () => isCurrent(job), items => {
               if (entry.state.kind !== 'done') return;
@@ -208,6 +220,19 @@ export function createListScanner(): ListScanner | null {
               entry.state.vt = items.some(flagged) ? 'flagged' : items.some(i => i.state === 'ask') ? 'ask' : items.some(i => i.state === 'pending') ? 'pending'
                 : items.some(i => i.state === 'skipped' || i.state === 'failed') ? 'skipped' : undefined;
               renderBadge(job);
+            });
+          }
+          if (checkUnreadWithLlm()) {
+            job.llm = { state: 'pending' };
+            const currentPolicy = policy;
+            llmQueue.push(async () => {
+              if (!isCurrent(job)) return;
+              const report = await requestLlmScore(mail, analysis, currentPolicy, job.mbox + '/' + job.uid, 'list')
+                .catch((): LlmReport => ({ state: 'failed' }));
+              if (isCurrent(job)) {
+                job.llm = report;
+                renderBadge(job);
+              }
             });
           }
         } else {
@@ -223,7 +248,7 @@ export function createListScanner(): ListScanner | null {
     }
     if (!isCurrent(job)) return;
     job.entry = entry;
-    if (entry.state.kind === 'done' && !policy.vt?.enabled) cache.set(job.key, entry);
+    if (entry.state.kind === 'done' && !policy.vt?.enabled && !checkUnreadWithLlm()) cache.set(job.key, entry);
     renderBadge(job);
   }
 
@@ -267,7 +292,8 @@ export function createListScanner(): ListScanner | null {
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence, category }) => ({ title, evidence, category }));
     job.canShowReports = !!job.fingerprint && await job.fingerprint === await sha256(raw);
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources,
-      ...(job.canShowReports ? { reports: job.reports } : {}) };
+      ...(job.canShowReports && job.reports ? { reports: job.reports } : {}),
+      ...(job.canShowReports && job.llm ? { llm: job.llm } : {}) };
   }
 
   return {
@@ -280,6 +306,7 @@ export function createListScanner(): ListScanner | null {
       observer = null;
       clearTimeout(timer);
       queue.clear();
+      llmQueue.clear();
       for (const job of active.values()) retire(job);
       previous = null;
       enabled = on;
@@ -317,6 +344,12 @@ export function createListScanner(): ListScanner | null {
       if (!enabled || !job?.canShowReports || !job.reports) return [];
       if (reload) job.stopReports?.refresh();
       return job.reports;
+    },
+
+    llmReport(id) {
+      refresh();
+      const job = [...active.values()].find(row => row.previewId === id);
+      return enabled && job?.canShowReports ? job.llm : undefined;
     },
 
     async preview(id) {

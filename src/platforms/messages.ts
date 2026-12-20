@@ -3,6 +3,7 @@ import type { ResourceInfo } from '../core/parse/html-privacy';
 import type { Signal } from '../core/types';
 import type { ListStatus } from './list-status';
 import type { Item } from '../reputation/types';
+import type { LlmReport } from '../llm/types';
 
 /** Messages between the popup and the content scripts */
 
@@ -27,7 +28,7 @@ export interface PreviewRequest {
 }
 
 export type PreviewResponse =
-  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[]; resources?: ResourceInfo[]; reports?: Item[] }
+  | { ok: true; preview: PreviewContent; warnings: string[]; privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[]; resources?: ResourceInfo[]; reports?: Item[]; llm?: LlmReport }
   | { ok: false; error: 'unavailable' | 'stale' | 'failed' };
 
 export function isPreviewRequest(msg: unknown): msg is PreviewRequest {

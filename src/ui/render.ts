@@ -55,6 +55,9 @@ const STYLE = `
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
   .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; overflow-wrap: anywhere; }
   .privacy small { display: block; color: #57606a; margin-top: 4px; }
+  .llm { margin-top: 10px; padding: 8px; border: 1px solid #8daaca; border-radius: 6px;
+         background: #f1f5fb; color: #243b53; overflow-wrap: anywhere; }
+  .llm small { display: block; margin-top: 4px; }
   .cleanup { margin-top: 8px; overflow-wrap: anywhere; }
   .cleanup summary { cursor: pointer; font-weight: 600; }
   .cleanup ul { max-height: 180px; overflow-y: auto; }

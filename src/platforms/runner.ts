@@ -6,6 +6,7 @@ import type { ParsedMail } from '../core/types';
 import { createPanelRoot, renderAnalysis } from '../ui/render';
 import { startReports, verifyAttachments } from '../reputation/client';
 import { showReports } from '../ui/reputation';
+import { showLlmScore } from '../llm/client';
 import type { createNavigationGuard } from './ntu-webmail/navigation';
 import type { MailboxAdapter, OpenMessage } from './types';
 
@@ -59,19 +60,21 @@ export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<ty
       const mail = await readMail(adapter, msg, verifyAttachments(policy));
       const active = adapter.getOpenMessage();
       if (enabled && current === generation && mail && active?.id === msg.id) {
-        const panel = showPanel(active, scanMail(mail, policy));
+        const analysis = scanMail(mail, policy);
+        const panel = showPanel(active, analysis);
         if (policy.linkScan && navigation) {
           navigation.setSource(msg.id, mail.links, mail.to.slice(0, MAX_HTML_ITEMS).map(recipient => recipient.address));
           if (mail.to.length <= MAX_HTML_ITEMS) navigation.showCleanup(msg.id, panel);
         }
-        stop = startReports(mail, policy, 'open', msg.id,
-          () => enabled && current === generation && panel.isConnected && adapter.getOpenMessage()?.id === msg.id,
+        const valid = () => enabled && current === generation && panel.isConnected && adapter.getOpenMessage()?.id === msg.id;
+        stop = startReports(mail, policy, 'open', msg.id, valid,
           (items, urls) => {
             showReports(panel, items, event => {
               if (event.isTrusted && enabled && current === generation && adapter.getOpenMessage()?.id === msg.id) stop?.refresh();
             });
             navigation?.setFlagged(msg.id, urls);
           });
+        showLlmScore(panel, mail, analysis, policy, msg.id, valid);
       }
     } catch {
       console.error(`[ntu-mail-scanner] ${adapter.name}: scan failed`);

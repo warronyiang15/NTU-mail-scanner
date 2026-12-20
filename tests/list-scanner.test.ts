@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createListScanner, type ListScanner } from '../src/platforms/ntu-webmail/list-scanner';
 import { analyzeEml } from '../src/core/engine';
 import { loadFixture } from './helpers';
+import { DEFAULT_POLICY } from '../src/core/config';
+import { LLM_OPTIONS } from '../src/llm/types';
 
 const BADGE = '[data-ntu-mail-scanner-badge]';
 const MISSING_AUTH_WARNING = '信從校外寄來，但臺大收信伺服器沒有留下 SPF / DKIM / DMARC 驗證結果';
@@ -67,6 +69,30 @@ afterEach(() => {
 });
 
 describe('unread pre-scan', () => {
+  it('checks only unread rows with OpenAI after explicit unread consent and exposes the result in preview', async () => {
+    const sendMessage = vi.fn(async () => ({ state: 'done', score: 7, reasons: ['urgency'] }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    const unread = row('1', 'Shared subject');
+    const read = row('2', 'Shared subject', 'message');
+    tbody().append(unread, read);
+    const llm = { ...LLM_OPTIONS, enabled: true, body: true, configured: true, ready: true, revision: 'initial' };
+    scanner.setEnabled(true, { ...DEFAULT_POLICY, llm });
+    await vi.waitFor(() => expect(scanner.status()?.scanned).toBe(1));
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    const policy = { ...DEFAULT_POLICY, llm: { ...llm, unread: true, revision: 'unread' } };
+    scanner.setEnabled(false, policy);
+    expect(unread.querySelector(BADGE)).toBeNull();
+    expect(sendMessage).not.toHaveBeenCalled();
+    scanner.setEnabled(true, policy);
+    await vi.waitFor(() => expect(unread.querySelector(BADGE)?.getAttribute('title')).toContain('OpenAI 檢查：7/10'));
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'llm/score', source: 'list',
+      id: 'INBOX/1', evidence: { subject: 'Shared subject', body: 'Message 1' } }));
+    expect(read.querySelector(BADGE)).toBeNull();
+    expect(unread.classList.contains('unread')).toBe(true);
+    expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, llm: { state: 'done', score: 7 } });
+  });
+
   it('reports HTML indicators on the correct unread attachment without exposing or loading its contents', async () => {
     const source = loadFixture('html-attachments/indicators.eml');
     fetchMock.mockImplementation(async () => new Response(new Uint8Array(source)));

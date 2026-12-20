@@ -64,6 +64,18 @@ it('only fetches on request, renders literal data and restores focus after two p
   expect(reader().textContent).not.toContain('outside.example');
 });
 
+it('updates a pending OpenAI result in the unread reader without fetching the message again', async () => {
+  send.mockResolvedValueOnce({ ...reply('Unread content'), llm: { state: 'pending' } });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('.llm')?.textContent).toContain('分析中'));
+  send.mockResolvedValueOnce({ state: 'done', score: 7, reasons: ['urgency'] });
+  update(10, list);
+  await vi.waitFor(() => expect(reader().querySelector('.llm')?.textContent).toContain('7/10'));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(10, { type: 'llm/preview', id: 'first' }, { frameId: 0 });
+  expect(reader().textContent).toContain('Unread content');
+});
+
 it('shows HTML inspection warnings beside inert filenames in the reader and results', async () => {
   const panel = document.createElement('div');
   const mail = await parseEml(loadFixture('html-attachments/renamed.eml'), TEST_CONFIG);

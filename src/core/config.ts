@@ -1,8 +1,10 @@
 import type { Config } from './types';
 import type { Policy } from '../reputation/types';
+import type { LlmPolicy } from '../llm/types';
 
 export interface ScanPolicy {
   vt?: Policy;
+  llm?: LlmPolicy;
   linkScan: boolean;
   attachmentScan: boolean;
 }
@@ -11,7 +13,8 @@ export const DEFAULT_POLICY: ScanPolicy = { linkScan: true, attachmentScan: true
 
 export function samePolicy(a: ScanPolicy, b: ScanPolicy) {
   return a.linkScan === b.linkScan && a.attachmentScan === b.attachmentScan &&
-    a.vt?.revision === b.vt?.revision && a.vt?.ready === b.vt?.ready;
+    a.vt?.revision === b.vt?.revision && a.vt?.ready === b.vt?.ready &&
+    a.llm?.revision === b.llm?.revision && a.llm?.ready === b.llm?.ready;
 }
 
 export const DEFAULT_CONFIG: Config = {
