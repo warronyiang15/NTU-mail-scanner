@@ -55,6 +55,7 @@ export function inspectHtml(html: string): HtmlInfo {
       }
       if (tag === 'script' || Object.entries(attrs).some(([name, value]) =>
         /^on[a-z]+$/.test(name) ||
+        /(?:^|[\s"'`])on[a-z]{3,}\s*=/i.test(value) ||
         (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) &&
           isScriptSchemeTarget(value)),
       )) active = true;
@@ -145,6 +146,7 @@ export function inspectHtml(html: string): HtmlInfo {
       html = html.slice(0, read);
     }
   }
+  if (/<body\b[^<>]{0,4096}\bname\s*=\s*"[^"<>]*\bon[a-z]{3,}\s*=[^"<>]*>/i.test(html)) active = true;
   parser.end(html);
   const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
   const privacy = resources.finish();
