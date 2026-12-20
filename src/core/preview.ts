@@ -4,7 +4,7 @@ import { MAX_HTML_ITEMS, hasLinkAnalysisLimit } from './parse/html-limits';
 import { classifyTarget } from './util/target';
 import { parseAttachmentFilename } from './util/filename';
 import type { Analysis } from './engine';
-import type { ArchiveFinding } from './checks/attachments';
+import type { ArchiveEntry } from './checks/attachments';
 
 /** Only this bounded, inert subset of the parsed message may cross into the popup. */
 export interface PreviewContent {
@@ -16,7 +16,7 @@ export interface PreviewContent {
   filenames: string[];
   attachmentSuffixes?: string[];
   attachmentNotes?: string[][];
-  archiveFindings?: ArchiveFinding[][];
+  archiveEntries?: ArchiveEntry[][];
   disabled?: Analysis['disabled'];
   partial: boolean;
   truncated: boolean;
@@ -118,8 +118,8 @@ export function buildPreview(mail: MailWithHtml, partial: boolean, analysis?: An
     filenames,
     ...(filenames.length ? { attachmentSuffixes } : {}),
     ...(items?.length ? { attachmentNotes: items.map(attachmentNotes) } : {}),
-    ...(items?.some(item => item.archive?.findings.length)
-      ? { archiveFindings: items.map(item => item.archive?.findings ?? []) } : {}),
+    ...(items?.some(item => item.archive?.entries.length)
+      ? { archiveEntries: items.map(item => item.archive?.entries ?? []) } : {}),
     ...(analysis?.disabled.length ? { disabled: analysis.disabled } : {}),
     partial: partial || !!analysis?.coverage.length || !!mail.sourceCapped || !!html?.limited || (linksEnabled && hasLinkAnalysisLimit(mail.links)),
     truncated,

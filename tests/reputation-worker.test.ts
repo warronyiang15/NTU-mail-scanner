@@ -74,7 +74,7 @@ it('reuses an OpenAI report after a worker restart and bypasses it for changed p
   const first = await worker();
   const options = { ...LLM_OPTIONS, enabled: true, unread: true, body: true };
   expect(await first.ask({ type: 'llm/save', key: llmKey, options })).toBe(true);
-  first.fetch.mockResolvedValueOnce(llmResponse({ score: 4, reasons: ['urgency'] }));
+  first.fetch.mockResolvedValueOnce(llmResponse({ score: 4, reasons: ['限時完成信箱驗證'] }));
   const evidence = { body: 'Synthetic cache test' };
   const request = { type: 'llm/score', evidence, revision: (await first.read()).llm.revision };
   expect(await first.ask({ ...request, source: 'list', id: 'INBOX/23' }, mail)).toMatchObject({ state: 'done', score: 4 });
@@ -167,11 +167,11 @@ it('isolates website lookup and drops attachments after the local attachment tog
   const llm = (await w.read()).llm;
   const opened = { ...mail, url: 'https://wmail1.cc.ntu.edu.tw/rc/?_task=mail&_action=show&_uid=23&_mbox=INBOX' };
   w.fetch.mockResolvedValueOnce(llmResponse({ reported: ['example.com', 'unrelated.org'] }, true))
-    .mockResolvedValueOnce(llmResponse({ score: 6, reasons: ['destination'] }));
+    .mockResolvedValueOnce(llmResponse({ score: 6, reasons: ['公開報告指出該網域涉及釣魚'] }));
   expect(await w.ask({ type: 'llm/score', id: 'INBOX/23', revision: llm.revision, evidence: {
     body: 'Private message', domains: ['tracking.example.com', '192.168.1.1', 'example.org/?secret=1'],
     attachments: [{ suffix: '.txt', text: 'Private attachment' }],
-  } }, opened)).toEqual({ state: 'done', score: 6, reasons: ['destination'], website: 'reported' });
+  } }, opened)).toEqual({ state: 'done', score: 6, reasons: ['公開報告指出該網域涉及釣魚'], website: 'reported' });
   const [search, score] = w.fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
   expect(search.tools).toMatchObject([{ type: 'web_search' }]);
   expect(JSON.parse(search.input)).toEqual({ domains: ['example.com'] });

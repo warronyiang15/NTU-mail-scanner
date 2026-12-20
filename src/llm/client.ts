@@ -2,7 +2,7 @@ import type { ScanPolicy } from '../core/config';
 import type { Analysis } from '../core/engine';
 import type { MailWithHtml } from '../core/parse/html';
 import { collectEvidence } from './evidence';
-import { LLM_REASONS, type LlmReport, type WebsiteStatus } from './types';
+import type { LlmReport, WebsiteStatus } from './types';
 
 const statuses = {
   disabled: 'OpenAI 檢查未執行。',
@@ -47,7 +47,7 @@ export function renderLlmReport(panel: HTMLElement, result: LlmReport) {
   const detail = document.createElement('div');
   detail.setAttribute('role', 'status');
   detail.textContent = result.state === 'done'
-    ? [result.score + '/10', ...result.reasons.map(reason => LLM_REASONS[reason])].join(' · ')
+    ? [result.score + '/10', ...result.reasons].join(' · ')
     : statuses[result.state];
   card.append(title, detail);
   if (result.website) {

@@ -1,7 +1,7 @@
 import { isMissingAuthWarning } from '../core/checks/auth';
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
-import type { ArchiveFinding } from '../core/checks/attachments';
+import type { ArchiveEntry } from '../core/checks/attachments';
 import { attachmentNotes, MIME_UNAVAILABLE } from '../core/preview';
 import type { Level, Signal, Verdict } from '../core/types';
 
@@ -114,7 +114,7 @@ function attachmentSuffix(suffix: string): HTMLElement {
   return label;
 }
 
-export function attachmentList(names: string[], notes: string[][], suffixes: string[], archives?: ArchiveFinding[][]) {
+export function attachmentList(names: string[], notes: string[][], suffixes: string[], archives?: ArchiveEntry[][]) {
   const list = el('ul');
   names.forEach((name, i) => {
     const row = el('li');
@@ -125,7 +125,7 @@ export function attachmentList(names: string[], notes: string[][], suffixes: str
     const members = archives?.[i];
     if (members?.length) {
       const details = el('ul', 'members');
-      details.setAttribute('aria-label', '壓縮檔內需留意的項目');
+      details.setAttribute('aria-label', '壓縮檔內的檔案');
       for (const member of members) {
         const entry = el('li');
         entry.append(el('bdi', '', member.name));
@@ -133,7 +133,7 @@ export function attachmentList(names: string[], notes: string[][], suffixes: str
         for (const reason of member.reasons) entry.append(el('small', '', reason));
         details.append(entry);
       }
-      row.append(details);
+      row.append(el('small', '', 'ZIP 內的檔案'), details);
     }
     list.append(row);
   });
@@ -162,7 +162,7 @@ export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis)
     files.open = notes.some(rows => rows.length > 0);
     files.append(el('summary', '', `附件明細（${notes.length}）`),
       attachmentList(result.attachments.map(item => item.name), notes, result.attachments.map(item => item.suffix),
-        result.attachments.map(item => item.archive?.findings ?? [])));
+        result.attachments.map(item => item.archive?.entries ?? [])));
     panel.append(files);
   }
 }

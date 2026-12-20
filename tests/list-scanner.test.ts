@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe('unread pre-scan', () => {
   it('checks only unread rows with OpenAI after explicit unread consent and exposes the result in preview', async () => {
-    const sendMessage = vi.fn(async () => ({ state: 'done', score: 7, reasons: ['urgency'] }));
+    const sendMessage = vi.fn(async () => ({ state: 'done', score: 7, reasons: ['限時完成信箱驗證'] }));
     vi.stubGlobal('chrome', { runtime: { sendMessage } });
     const unread = row('1', 'Shared subject');
     const read = row('2', 'Shared subject', 'message');
@@ -168,12 +168,12 @@ describe('unread pre-scan', () => {
     const id = ids()[0]!;
     const response = await scanner.preview(id);
     expect(response).toMatchObject({ ok: true, warnings: [MISSING_AUTH_WARNING], preview: {
-      partial: false, filenames: ['package.zip'], archiveFindings: [[{ name: 'report.pdf.v2.LnK' }]],
+      partial: false, filenames: ['package.zip'], archiveEntries: [[{ name: 'readme.txt' }, { name: 'report.pdf.v2.LnK' }]],
     } });
     scanner.setEnabled(true, { linkScan: true, attachmentScan: false });
     expect(await scanner.preview(id)).toEqual({ ok: false, error: 'stale' });
     await vi.waitFor(() => expect(scanner.status()?.levels.safe).toBe(1));
-    expect(JSON.stringify(await scanner.preview(ids()[0]!))).not.toMatch(/archiveFindings|report.pdf/);
+    expect(JSON.stringify(await scanner.preview(ids()[0]!))).not.toMatch(/archiveEntries|report.pdf/);
   });
 
   it('withholds ZIP directory claims if the unread source hits its cap', async () => {
@@ -185,7 +185,7 @@ describe('unread pre-scan', () => {
     expect(tbody().querySelector(BADGE)?.getAttribute('title')).toContain('無法完整檢查目錄');
     const response = await scanner.preview(ids()[0]!);
     expect(response).toMatchObject({ ok: true, preview: { partial: true, filenames: ['package.zip'] } });
-    expect(JSON.stringify(response)).not.toMatch(/archiveFindings|report.pdf/);
+    expect(JSON.stringify(response)).not.toMatch(/archiveEntries|report.pdf/);
     expect((await analyzeEml(source)).score).toBe(8);
   });
 

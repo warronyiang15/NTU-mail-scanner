@@ -2,7 +2,7 @@ import { withDefaults } from '../platforms/settings';
 import { sha256 } from '../reputation/policy';
 import { filterEvidence } from './evidence';
 import { scoreWithOpenAi } from './openai';
-import { LLM_OPTIONS, LLM_ORIGIN, LLM_REASONS, type LlmOptions, type LlmPolicy, type LlmResult } from './types';
+import { LLM_OPTIONS, LLM_ORIGIN, validLlmReasons, type LlmOptions, type LlmPolicy, type LlmResult } from './types';
 
 const CACHE_LIMIT = 2048;
 const CACHE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -27,8 +27,7 @@ function validReport(entry: CachedReport | undefined, now: number) {
   const result = entry.result;
   if (!result || (result.website !== undefined && !['reported', 'unconfirmed'].includes(result.website))) return false;
   return result.state === 'insufficient' || (result.state === 'done' && Number.isInteger(result.score) &&
-    result.score >= 0 && result.score <= 10 && Array.isArray(result.reasons) && result.reasons.length <= 7 &&
-    result.reasons.every(reason => typeof reason === 'string' && Object.hasOwn(LLM_REASONS, reason)));
+    result.score >= 0 && result.score <= 10 && validLlmReasons(result.reasons));
 }
 
 export function createLlmWorker(store: chrome.storage.StorageArea, restricted: Promise<boolean>) {
@@ -127,7 +126,7 @@ export function createLlmWorker(store: chrome.storage.StorageArea, restricted: P
       if (!Object.keys(evidence).length) return { state: 'insufficient' };
       const { body, sender, attachments, attachmentText, websites } = policy;
       const id = await sha256(new TextEncoder().encode(JSON.stringify([
-        'llm-v1', key, body, sender, attachments, attachmentText, websites, local.linkScan, local.attachmentScan, evidence,
+        'llm-v2', key, body, sender, attachments, attachmentText, websites, local.linkScan, local.attachmentScan, evidence,
       ])));
       const cached = (await reports().catch((): Record<string, CachedReport> => ({})))[id];
       if (saving || signal.aborted) return { state: 'disabled' };

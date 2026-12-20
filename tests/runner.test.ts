@@ -55,7 +55,7 @@ it('adds an independent AI score after rendering the opened-mail local verdict',
     await vi.waitFor(() => expect(view()?.querySelector('.llm')?.textContent).toContain('分析中'));
     expect(view()?.querySelector('.score')?.textContent).toBe('3/10');
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'llm/score', id: 'INBOX/23', revision: 'test' }));
-    reply({ state: 'done', score: 8, reasons: ['credentials'] });
+    reply({ state: 'done', score: 8, reasons: ['要求在網頁輸入郵件密碼'] });
     await vi.waitFor(() => expect(view()?.querySelector('.llm')?.textContent).toContain('8/10'));
     expect(view()?.querySelector('.score')?.textContent).toBe('3/10');
   } finally {

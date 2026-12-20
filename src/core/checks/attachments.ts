@@ -17,7 +17,7 @@ type FileWithCharset = Attachment & { charset?: string };
 type AttachmentSignal = Signal & { member?: boolean };
 type AddFinding = (signal: AttachmentSignal | undefined) => void;
 
-export interface ArchiveFinding {
+export interface ArchiveEntry {
   name: string;
   suffix: string;
   reasons: string[];
@@ -26,7 +26,7 @@ export interface ArchiveFinding {
 interface ArchiveSummary {
   status: ZipResult['status'];
   checked: number;
-  findings: ArchiveFinding[];
+  entries: ArchiveEntry[];
   nested: boolean;
 }
 
@@ -83,7 +83,7 @@ function shortName(name: string) {
 function checkMembers(
   zip: ZipResult, outer: string, index: number, add: AddFinding, coverage: Set<AttachmentCoverage>,
 ): ArchiveSummary {
-  const summary: ArchiveSummary = { status: zip.status, checked: zip.members.length, findings: [], nested: false };
+  const summary: ArchiveSummary = { status: zip.status, checked: zip.members.length, entries: [], nested: false };
   if (zip.status === 'conflict') add(finding('archive-conflict', 0, 'ZIP 目錄與檔頭資訊衝突或有重複項目', outer));
   for (const member of zip.members) {
     if (member.directory && !member.traversal) continue;
@@ -115,7 +115,7 @@ function checkMembers(
       coverage.add('analysis-limit');
       reasons.push('項目名稱過長，無法完整檢查');
     }
-    if (reasons.length) summary.findings.push({ name, suffix: member.directory ? '' : suffix, reasons });
+    summary.entries.push({ name, suffix: member.directory ? '' : suffix, reasons });
   }
   return summary;
 }
@@ -219,7 +219,7 @@ export function inspectAttachments(attachments: readonly FileWithCharset[], sour
     if (kind) {
       const { content, size } = attachment;
       if (kind === 'unsupported' || sourceCapped || !content?.length || content.length !== size) {
-        archive = { status: kind === 'unsupported' ? 'unsupported' : 'incomplete', checked: 0, findings: [], nested: false };
+        archive = { status: kind === 'unsupported' ? 'unsupported' : 'incomplete', checked: 0, entries: [], nested: false };
       } else {
         const zip = inspectZip(content, membersLeft, Math.min(metadataLeft, remainingBytes));
         membersLeft -= zip.inspectedCount;

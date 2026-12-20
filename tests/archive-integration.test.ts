@@ -33,9 +33,13 @@ describe('archive checks through MIME, scoring and preview', () => {
     const preview = buildPreview(mail, false, result);
     expect(preview.partial).toBe(partial);
     expect(JSON.stringify(preview)).not.toMatch(/PLAIN TEXT|reports\/|Meeting notes|UEsDB/);
-    if (fixture === 'nested') expect(preview.archiveFindings?.[0]?.[0]?.reasons.join()).toContain('未檢查其內容');
+    if (fixture === 'ordinary') expect(preview.archiveEntries).toEqual([[
+      { name: 'notes.txt', suffix: '.txt', reasons: [] },
+      { name: 'summary.csv', suffix: '.csv', reasons: [] },
+    ]]);
+    if (fixture === 'nested') expect(preview.archiveEntries?.[0]?.[0]?.reasons.join()).toContain('未檢查其內容');
     if (fixture === 'later-shortcut') {
-      expect(preview.archiveFindings).toEqual([[{
+      expect(preview.archiveEntries).toEqual([[{ name: 'readme.txt', suffix: '.txt', reasons: [] }, {
         name: 'report.pdf.v2.LnK', suffix: '.lnk', reasons: [expect.stringContaining('捷徑'), expect.stringContaining('多重副檔名')],
       }]]);
       expect(preview.attachmentNotes?.[0]).toContain('僅檢查壓縮檔目錄，未檢查檔案內容');
@@ -57,8 +61,8 @@ describe('archive checks through MIME, scoring and preview', () => {
       'attachment.bidi-name': 3, 'attachment.hidden-suffix': 2, 'attachment.html': 3, 'attachment.macro-capable': 3,
     });
     expect(result.verdict.signals[0]!.evidence).toBe('#2 outer.zip › 報表.PDF.v2.[RLO]MsI');
-    expect(result.attachments[1]?.archive?.findings).toHaveLength(4);
-    expect(result.attachments[2]?.archive?.findings[0]?.suffix).toBe('.msi');
+    expect(result.attachments[1]?.archive?.entries).toHaveLength(5);
+    expect(result.attachments[2]?.archive?.entries[1]?.suffix).toBe('.msi');
     expect(JSON.stringify(result)).not.toMatch(/private|\p{Bidi_Control}|\u200b/u);
   });
 
@@ -99,7 +103,7 @@ describe('archive checks through MIME, scoring and preview', () => {
     try {
       const off = scanMail(mail, { ...DEFAULT_POLICY, attachmentScan: false });
       expect(off.attachments).toEqual([]);
-      expect(buildPreview(mail, false, off).archiveFindings).toBeUndefined();
+      expect(buildPreview(mail, false, off).archiveEntries).toBeUndefined();
       const partial = scanMail(capped, DEFAULT_POLICY);
       expect(partial.coverage).toContain('source-cap');
       expect(partial.verdict.signals.filter(s => s.category === 'attachment')).toEqual([]);
@@ -141,7 +145,7 @@ describe('archive checks through MIME, scoring and preview', () => {
     const data = zipFixture([{ name: 'test.lnk' }]);
     const result = scan(file('test.zip', zipFixture([{ name: 'plain.pdf', payload: data }, { name: 'inner.zip', payload: data }])));
     expect(result.verdict.signals).toEqual([]);
-    expect(result.attachments[0]?.archive?.findings.map(f => f.name)).toEqual(['inner.zip']);
+    expect(result.attachments[0]?.archive?.entries.map(f => f.name)).toEqual(['plain.pdf', 'inner.zip']);
     expect(result.coverage).toContain('archive-incomplete');
   });
 

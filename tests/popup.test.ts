@@ -68,9 +68,9 @@ it('updates a pending OpenAI result in the unread reader without fetching the me
   send.mockResolvedValueOnce({ ...reply('Unread content'), llm: { state: 'pending' } });
   buttons()[0]!.click();
   await vi.waitFor(() => expect(reader().querySelector('.llm')?.textContent).toContain('分析中'));
-  send.mockResolvedValueOnce({ state: 'done', score: 7, reasons: ['urgency'] });
+  send.mockResolvedValueOnce({ state: 'done', score: 7, reasons: ['限時完成信箱驗證'] });
   update(10, list);
-  await vi.waitFor(() => expect(reader().querySelector('.llm')?.textContent).toContain('7/10'));
+  await vi.waitFor(() => expect(reader().querySelector('.llm')?.textContent).toContain('7/10 · 限時完成信箱驗證'));
   expect(send).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenLastCalledWith(10, { type: 'llm/preview', id: 'first' }, { frameId: 0 });
   expect(reader().textContent).toContain('Unread content');
@@ -159,8 +159,10 @@ it('isolates member warnings under the correct ZIP without rendering paths, mark
   buttons()[0]!.click();
   await vi.waitFor(() => expect(reader().querySelector('.members')).toBeTruthy());
   for (const root of [reader(), panel.querySelector('.files')!]) {
-    expect(root.querySelectorAll('.members')).toHaveLength(1);
-    const members = root.querySelector('.members')!;
+    const archiveLists = root.querySelectorAll('.members');
+    expect(archiveLists).toHaveLength(2);
+    expect(archiveLists[0]?.textContent).toContain('summary.csv');
+    const members = archiveLists[1]!;
     expect(members.parentElement!.querySelector('bdi')?.textContent).toBe('second.zip');
     expect(members.querySelectorAll('li')).toHaveLength(2);
     expect(members.querySelector('bdi')?.textContent).toBe('<img>[RLO].MsI');
