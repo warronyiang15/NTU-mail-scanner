@@ -144,7 +144,9 @@ export function bindReputation(apply: (settings: Settings) => void) {
     const status = !vt?.enabled ? '已停用' : vt.ready ? (active.join('、') || '未開啟查詢') :
       vt.setup === 'invalid' ? '金鑰無效，請更新' : vt.setup === 'permission' ? '請重新授權' : '缺少金鑰';
     element('status').textContent = status;
-    document.getElementById('mode')!.textContent = active.length ? 'VirusTotal · ' + status : '目前只在本機分析';
+    const footer = document.getElementById('mode')!;
+    footer.hidden = active.length === 0;
+    footer.textContent = active.length ? 'VirusTotal · ' + status : '';
     if (saving) return;
     const options = vt ?? OFF;
     for (const name of ['enabled', 'hashes', 'uploads'] as const) input(name).checked = options[name];
