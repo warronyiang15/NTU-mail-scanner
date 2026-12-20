@@ -46,6 +46,7 @@ const STYLE = `
   .safe    { background: #eef8f0; border-color: #4a9a5b; }
   .caution { background: #fff7e6; border-color: #c98a00; }
   .danger  { background: #fdecec; border-color: #c62828; }
+  .partial { background: #f4f6f8; border-color: #8c959f; }
   .head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
   .score { font-size: 18px; }
   .warn { margin: 6px 0 0; color: #8a5a00; }

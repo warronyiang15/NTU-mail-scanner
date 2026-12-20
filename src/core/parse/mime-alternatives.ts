@@ -6,7 +6,8 @@ const MAX_BYTES = 256 * 1024;
 const MAX_VERIFICATION_BYTES = 6 * 1024 * 1024;
 const MAX_DEPTH = 8;
 const MAX_PARTS = 100;
-const MAX_HEADERS = 16 * 1024;
+const MAX_MESSAGE_HEADERS = 64 * 1024;
+const MAX_PART_HEADERS = 16 * 1024;
 const STRUCTURAL_HEADERS = new Set(['content-type', 'content-disposition', 'content-transfer-encoding']);
 const MULTIPART = /^multipart\//i;
 const MULTIPART_HEADER = /^(?:\([^()]*\)[ \t]*)*multipart\//i;
@@ -65,8 +66,8 @@ function parseStructured(header: string): Structure | undefined {
   return { value: head[1]!.toLowerCase(), params };
 }
 
-function readPart(source: string, { start, end }: Span): Part | undefined {
-  const headerLimit = Math.min(end, start + MAX_HEADERS);
+function readPart(source: string, { start, end }: Span, maxHeaderBytes = MAX_PART_HEADERS): Part | undefined {
+  const headerLimit = Math.min(end, start + maxHeaderBytes);
   const fields = new Map<string, string>();
   let current = '';
   let body: number | undefined;
@@ -92,7 +93,7 @@ function readPart(source: string, { start, end }: Span): Part | undefined {
     if (fields.has(current)) return;
     fields.set(current, field[2]!);
   }
-  if (body === undefined) return;
+  if (body === undefined || [...fields.values()].some(value => value.length > MAX_PART_HEADERS)) return;
 
   const trim = (name: string) => {
     const value = fields.get(name);
@@ -187,7 +188,7 @@ function supportedTransfer(source: string, part: Part, end: number) {
 }
 
 export function declaredCharset(contentType: string) {
-  if (contentType.length > MAX_HEADERS || !contentType.includes(';')) return;
+  if (contentType.length > MAX_PART_HEADERS || !contentType.includes(';')) return;
   return parseStructured(contentType.trim())?.params.get('charset');
 }
 
@@ -202,7 +203,7 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
   const result: MimeStructure = { charsets: [], verified: new Set() };
   const verify = verifyFiles && !sourceCapped && email.attachments.length > 0;
   if (!types.some(type => MULTIPART_HEADER.test(type))) {
-    if (types.length === 1 && email.attachments.length === 1 && types[0]!.length <= MAX_HEADERS) {
+    if (types.length === 1 && email.attachments.length === 1 && types[0]!.length <= MAX_PART_HEADERS) {
       const type = parseStructured(types[0]!.trim());
       if (type?.value === email.attachments[0]!.mimeType) {
         result.charsets.push(type.params.get('charset'));
@@ -210,7 +211,7 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
           const input = await sourcePrefix(raw, MAX_VERIFICATION_BYTES);
           if (input && !input.clipped) {
             const source = new TextDecoder('windows-1252').decode(input.bytes);
-            const part = readPart(source, { start: 0, end: source.length });
+            const part = readPart(source, { start: 0, end: source.length }, MAX_MESSAGE_HEADERS);
             if (part?.attachment && supportedTransfer(source, part, source.length)) result.verified.add(0);
           }
         }
@@ -266,7 +267,7 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
     }
 
     const span = { start: 0, end: source.length };
-    const root = readPart(source, span);
+    const root = readPart(source, span, MAX_MESSAGE_HEADERS);
     if (root && !root.inline) return result;
     const complete = root && walk(root, span, [], true);
     // PostalMime drops MIME parameters. Only align explicit attachments when their types match in order.
@@ -285,7 +286,7 @@ export async function readMimeStructure(raw: RawEmail, email: Email, sourceCappe
 
     // This range contains only the two verified siblings. PostalMime can supply each directly.
     const decoded = candidate.start === 0 ? email : await PostalMime.parse(bytes.subarray(candidate.start, candidate.end), {
-      maxPartCount: 3, maxNestingDepth: 1, maxHeadersSize: MAX_HEADERS * 3,
+      maxPartCount: 3, maxNestingDepth: 1, maxHeadersSize: MAX_PART_HEADERS * 3,
     });
     if (!decoded.text?.trim() || !decoded.html?.trim() || /[\u0000\ufffd]/.test(decoded.text) || /[\u0000\ufffd]/.test(decoded.html)) {
       return result;

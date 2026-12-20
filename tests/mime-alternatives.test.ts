@@ -14,10 +14,23 @@ const plain = part('text/plain', 'Original plain text.');
 const html = part('text/html', '<p>Original HTML body.</p>');
 const alternative = multipart('alternative', 'versions', [plain, html]);
 const expected = { plain: 'Original plain text.', html: '<p>Original HTML body.</p>' };
+const gatewayHeaders = (lines: number) =>
+  ['X-Gateway-Trace: synthetic trace', ...Array<string>(lines).fill('\t' + 'a'.repeat(500)), ''].join(CRLF);
 const parse = (raw: string | Uint8Array | Blob | ReadableStream<Uint8Array>, sourceCapped = false) =>
   parseEml(raw, DEFAULT_CONFIG, { sourceCapped });
 
 describe('raw MIME alternatives', () => {
+  it('compares both versions after a large top-level gateway header', async () => {
+    const result = await parse(gatewayHeaders(40) + alternative);
+    expect(result.alternatives).toEqual(expected);
+  });
+
+  it('still bounds message and nested-part headers', async () => {
+    expect((await parse(gatewayHeaders(140) + alternative)).alternatives).toBe('unavailable');
+    const nested = multipart('alternative', 'versions', [gatewayHeaders(40) + plain, html]);
+    expect((await parse(nested)).alternatives).toBe('unavailable');
+  });
+
   it('retains only the actual siblings in a mixed message', async () => {
     const raw = multipart('mixed', 'outer', [
       part('text/plain', 'A separate preface.'), alternative,
