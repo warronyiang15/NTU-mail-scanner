@@ -6,6 +6,7 @@ import { analyzeEml } from '../src/core/engine';
 import { loadFixture } from './helpers';
 
 const BADGE = '[data-ntu-mail-scanner-badge]';
+const MISSING_AUTH_WARNING = '信從校外寄來，但臺大收信伺服器沒有留下 SPF / DKIM / DMARC 驗證結果';
 const token = 'synthetic-token';
 const rowId = (uid: string) => 'rcmrow' + btoa(uid).replace(/=+$/, '');
 
@@ -76,7 +77,7 @@ describe('unread pre-scan', () => {
     expect(entry.querySelector<HTMLElement>(BADGE)?.title).toContain('產生及下載檔案');
     const response = await scanner.preview(ids()[0]!);
     expect(response).toMatchObject({
-      ok: true, warnings: [], preview: {
+      ok: true, warnings: [MISSING_AUTH_WARNING], preview: {
         filenames: ['example.html'], hosts: [], partial: false,
         attachmentNotes: [expect.arrayContaining([expect.stringContaining('產生及下載檔案')])],
       },
@@ -99,7 +100,7 @@ describe('unread pre-scan', () => {
       attachmentNotes: [expect.arrayContaining(['多重副檔名可能掩飾檔案類型']), []],
     } });
     expect(JSON.stringify(initial)).not.toContain('INERT-');
-    expect(initial).toMatchObject({ warnings: ['連結使用未加密的 HTTP'] });
+    expect(initial).toMatchObject({ warnings: [MISSING_AUTH_WARNING, '連結使用未加密的 HTTP'] });
     scanner.setEnabled(true, { attachmentScan: false, linkScan: true });
     expect(await scanner.preview(id)).toEqual({ ok: false, error: 'stale' });
     await vi.waitFor(() => expect(scanner.status()?.levels.safe).toBe(1));
@@ -140,7 +141,7 @@ describe('unread pre-scan', () => {
     expect(JSON.stringify(scanner.status())).not.toContain('report.pdf');
     const id = ids()[0]!;
     const response = await scanner.preview(id);
-    expect(response).toMatchObject({ ok: true, warnings: [], preview: {
+    expect(response).toMatchObject({ ok: true, warnings: [MISSING_AUTH_WARNING], preview: {
       partial: false, filenames: ['package.zip'], archiveFindings: [[{ name: 'report.pdf.v2.LnK' }]],
     } });
     scanner.setEnabled(true, { linkScan: true, attachmentScan: false });
@@ -291,10 +292,10 @@ describe('explicit preview', () => {
       preview: { mimeConflict: true, alternateText: 'View report', partial: false },
     });
     expect(await scanner.preview(ids()[1]!)).toMatchObject({
-      ok: true, warnings: [expect.stringContaining('驗證碼')], preview: { mimeConflict: true },
+      ok: true, warnings: [MISSING_AUTH_WARNING, expect.stringContaining('驗證碼')], preview: { mimeConflict: true },
     });
     expect(await scanner.preview(ids()[2]!)).toMatchObject({
-      ok: true, warnings: [expect.stringContaining('無法比較版本')], preview: { partial: true },
+      ok: true, warnings: [expect.stringContaining('無法比較版本'), MISSING_AUTH_WARNING], preview: { partial: true },
     });
     expect(rows.every(r => r.classList.contains('unread'))).toBe(true);
     expect(requested().map(url => url.searchParams.get('_action'))).toEqual(Array(6).fill('viewsource'));
@@ -336,7 +337,7 @@ describe('explicit preview', () => {
     expect(JSON.stringify(status)).not.toContain('pixel.example');
     const result = await scanner.preview(ids()[0]!);
     if (!result.ok) throw new Error('preview unavailable');
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([MISSING_AUTH_WARNING]);
     expect(result.privacy).toHaveLength(2);
     expect(result.resources).toMatchObject([
       { host: 'images.example', suspected: false },
@@ -464,7 +465,7 @@ it('counts link privacy separately, redacts identifiers in previews and keeps un
   expect(badge.title).not.toContain('資源是否已載入');
   const results = await Promise.all(ids().map(id => scanner.preview(id)));
   expect(results[0]).toMatchObject({
-    ok: true, warnings: [], privacy: [
+    ok: true, warnings: [MISSING_AUTH_WARNING], privacy: [
       { title: '2 個連結可能追蹤點擊', evidence: 'news.example' },
       { title: expect.stringContaining('收件者學號'), evidence: 'news.example' },
     ],

@@ -102,7 +102,7 @@ describe('archive checks through MIME, scoring and preview', () => {
       expect(buildPreview(mail, false, off).archiveFindings).toBeUndefined();
       const partial = scanMail(capped, DEFAULT_POLICY);
       expect(partial.coverage).toContain('source-cap');
-      expect(partial.verdict.signals).toEqual([]);
+      expect(partial.verdict.signals.filter(s => s.category === 'attachment')).toEqual([]);
       const short = file('notes.zip', zipFixture([{ name: 'first.txt', encrypted: true }, { name: 'late.exe' }]));
       short.size++;
       const unavailable = scan(short);

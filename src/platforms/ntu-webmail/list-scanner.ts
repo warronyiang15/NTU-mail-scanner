@@ -5,6 +5,7 @@ import { sha256 } from '../../reputation/policy';
 import { flagged, type Item } from '../../reputation/types';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview, containerNotice, MIME_UNAVAILABLE } from '../../core/preview';
+import { isMissingAuthWarning } from '../../core/checks/auth';
 import { isPrivacySignal } from '../../core/checks/privacy';
 import { createBadge, setBadge } from '../../ui/badge';
 import { summarizeList, type ListEntry, type ListStatus } from '../list-status';
@@ -257,7 +258,8 @@ export function createListScanner(): ListScanner | null {
       if (s.id.startsWith('content.mime-')) {
         notices.add(s.title);
         if (s.evidence) notices.add(s.evidence);
-      } else if (!isPrivacySignal(s) && !shown.has(s) && (s.points > 0 || s.category === 'link' || s.category === 'attachment')) {
+      } else if (!isPrivacySignal(s) && !shown.has(s)
+        && (s.points > 0 || s.category === 'link' || s.category === 'attachment' || isMissingAuthWarning(s))) {
         notices.add(s.title.slice(0, 160));
       }
     }

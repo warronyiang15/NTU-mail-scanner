@@ -83,7 +83,7 @@ describe('MIME destination comparison', () => {
     expect(analyzeMailDetailed(overflow).coverage).toContain('mime-unavailable');
     const mail = await parse(pair('https://a.test', anchor('b.test') + ' Enter your password'));
     const result = scanMail(mail, { linkScan: false, attachmentScan: true });
-    expect(result.verdict.signals.map(s => s.id)).toEqual([REQUEST]);
+    expect(result.verdict.signals.map(s => s.id)).toEqual(['auth.no-gateway-result', REQUEST]);
     expect(buildPreview(mail, false, result).hosts).toEqual([]);
   });
 });

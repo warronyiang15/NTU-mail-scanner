@@ -37,7 +37,8 @@ describe('HTML attachment analysis through MIME, scoring and preview', () => {
     const result = scanMail(mail, DEFAULT_POLICY);
     expect(result.verdict).toEqual(await analyzeEml(raw));
     expect(result.verdict.score).toBe(score);
-    expect(result.verdict.signals.map(s => s.id)).toEqual(score === 6 ? [HTML, COMBINED] : [HTML]);
+    expect(result.verdict.signals.filter(s => s.category === 'attachment').map(s => s.id))
+      .toEqual(score === 6 ? [HTML, COMBINED] : [HTML]);
     expect(result.attachments[0]?.htmlStatus).toBe(status);
     const preview = buildPreview(mail, false, result);
     expect(preview.partial).toBe(status !== 'complete');
@@ -67,7 +68,7 @@ describe('HTML attachment analysis through MIME, scoring and preview', () => {
     try {
       const result = scanMail(mail, { ...DEFAULT_POLICY, attachmentScan: false });
       expect(result.attachments).toEqual([]);
-      expect(result.verdict.signals).toEqual([]);
+      expect(result.verdict.signals.filter(s => s.category === 'attachment')).toEqual([]);
       expect(buildPreview(mail, false, result).attachmentNotes).toBeUndefined();
       const body = scanMail(createMail({ source: 'eml', html: combined }), DEFAULT_POLICY);
       expect(body.verdict.signals.filter(s => s.category === 'attachment')).toEqual([]);

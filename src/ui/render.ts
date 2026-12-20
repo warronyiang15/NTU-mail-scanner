@@ -1,3 +1,4 @@
+import { isMissingAuthWarning } from '../core/checks/auth';
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
 import type { ArchiveFinding } from '../core/checks/attachments';
@@ -25,14 +26,17 @@ export function describeVerdict(verdict: Verdict, partial: boolean, embeddedCont
   const privacy: Signal[] = [];
   const reasons: Signal[] = [];
   for (const signal of verdict.signals) {
+    if (isMissingAuthWarning(signal)) continue;
     (isPrivacySignal(signal) ? privacy : reasons).push(signal);
   }
+  const authDetail = verdict.signals.find(isMissingAuthWarning)?.title ?? '拿不到收信伺服器的 SPF/DKIM/DMARC 結果';
+  const authWarning = verdict.authChecked ? null : `⚠ 未驗證寄件者：${authDetail}`;
   const incomplete = partial && verdict.level === 'safe';
   let label = LEVEL_TEXT[verdict.level];
   if (incomplete) label = '部分結果';
   else if (verdict.level === 'safe' && (embeddedContentUninspected || privacy.length ||
     reasons.some(s => s.category === 'link' || s.category === 'attachment' || s.id.startsWith('content.mime-')))) label = '風險分數低';
-  return { privacy, reasons, incomplete, label };
+  return { privacy, reasons, incomplete, label, authWarning };
 }
 
 const STYLE = `
@@ -166,7 +170,7 @@ export function renderVerdict(
 ) {
   root.querySelector('.panel')?.remove();
 
-  const { privacy, reasons, incomplete, label } = describeVerdict(verdict, partial || disabled.length > 0, embeddedContentUninspected);
+  const { privacy, reasons, incomplete, label, authWarning } = describeVerdict(verdict, partial || disabled.length > 0, embeddedContentUninspected);
   const panel = el('div', `panel ${incomplete ? 'partial' : verdict.level}`);
   const head = el('div', 'head');
   head.append(el('span', 'score', `${verdict.score}/10`), el('span', '', label));
@@ -174,9 +178,7 @@ export function renderVerdict(
 
   if (partial) panel.append(el('p', 'warn', '⚠ 掃描不完整，部分內容或規則未檢查。'));
   if (disabled.length) panel.append(el('p', 'warn', disabledText(disabled)));
-  if (!verdict.authChecked) {
-    panel.append(el('p', 'warn', '⚠ 未驗證寄件者：拿不到收信伺服器的 SPF/DKIM/DMARC 結果'));
-  }
+  if (authWarning) panel.append(el('p', 'warn', authWarning));
 
   if (reasons.length > 0) {
     const ul = el('ul');

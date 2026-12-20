@@ -7,6 +7,7 @@ import { PREVIEW_REQUEST, type PreviewResponse } from '../src/platforms/messages
 import { createBadge, setBadge } from '../src/ui/badge';
 import { renderAnalysis, renderVerdict } from '../src/ui/render';
 import { analyzeEml, analyzeMailDetailed } from '../src/core/engine';
+import { isPrivacySignal } from '../src/core/checks/privacy';
 import { parseEml } from '../src/core/parse/mime';
 import { buildPreview } from '../src/core/preview';
 import { inspectHtml } from '../src/core/parse/html';
@@ -202,6 +203,8 @@ it('shows privacy separately in the reader and the full result, including at sco
   expect(section.textContent).toContain('疑似追蹤像素 1 個');
   expect(section.textContent).toContain('pixel.example');
   expect(section.textContent).toContain('無法確認資源是否已載入');
+  expect(root.querySelectorAll('.warn')).toHaveLength(1);
+  expect(root.querySelector('.warn')?.textContent).toContain('沒有留下 SPF / DKIM / DMARC 驗證結果');
   expect(root.querySelector('.pts')).toBeNull();
   expect(root.querySelector('img, a, iframe, style, script')).toBeNull();
 
@@ -210,7 +213,7 @@ it('shows privacy separately in the reader and the full result, including at sco
   }], true, 'INBOX');
   update(10, status);
   expect(buttons()[0]!.textContent).toContain('疑似追蹤像素');
-  send.mockResolvedValue({ ...reply('Newsletter'), privacy: verdict.signals });
+  send.mockResolvedValue({ ...reply('Newsletter'), privacy: verdict.signals.filter(isPrivacySignal) });
   buttons()[0]!.click();
   await vi.waitFor(() => expect(reader().querySelector('.privacy')?.textContent).toBe(section.textContent));
   expect(reader().textContent).not.toMatch(/synthetic-only|open\.gif/);
@@ -249,6 +252,7 @@ it('preserves privacy in a crowded tooltip, then clears it on badge reuse', asyn
   }});
   expect(badge.title).toContain('Reason 3');
   expect(badge.title).not.toContain('Reason 4');
+  expect(badge.title.match(/沒有留下 SPF \/ DKIM \/ DMARC 驗證結果/g)).toHaveLength(1);
   expect(badge.title.match(/疑似追蹤像素/g)).toHaveLength(1);
   expect(badge.shadowRoot?.textContent).toContain('隱私');
   setBadge(badge, {kind:'pending'});

@@ -51,7 +51,7 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
 
   const v = state.verdict;
   const limited = state.partial || !!state.disabled?.length;
-  const { privacy, reasons, incomplete, label } = describeVerdict(v, limited, !!state.containerNotices?.length);
+  const { privacy, reasons, incomplete, label, authWarning } = describeVerdict(v, limited, !!state.containerNotices?.length);
   b.className = 'b ' + (incomplete ? 'pending' : v.level);
   const highlight = privacy.some(s => s.id === PIXEL_ID || isLinkPrivacy(s));
   b.textContent = String(v.score) + (limited ? '*' : '') + (highlight ? ' · 隱私' : '');
@@ -62,7 +62,7 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   host.title = [
     `NTU Mail Scanner：${v.score}/10 ${state.vt === 'flagged' ? 'VirusTotal 偵測到威脅' : label}`,
     ...(state.vt === 'ask' ? ['請在純文字預覽中確認要查詢的網域'] : state.vt === 'pending' ? ['VirusTotal 查詢中'] : state.vt === 'skipped' ? ['VirusTotal 部分項目未完成'] : []),
-    ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
+    ...(authWarning ? [authWarning] : []),
     ...(state.disabled?.length ? [disabledText(state.disabled)] : []),
     ...(state.containerNotices ?? []),
     ...(state.mimeUnavailable ? [MIME_UNAVAILABLE] : []),

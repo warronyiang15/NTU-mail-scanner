@@ -21,7 +21,7 @@ describe('analyzeEml', () => {
   it('compares the actual decoded bytes to the MIME and filename once per message', async () => {
     const verdict = await analyzeEml(loadFixture('attachments/signature-mismatch.eml'));
     expect(verdict.score).toBe(3);
-    expect(verdict.signals.map(s => s.id)).toEqual(['attachment.signature-mismatch']);
+    expect(verdict.signals.map(s => s.id)).toEqual(['attachment.signature-mismatch', 'auth.no-gateway-result']);
   });
 
   it('keeps content and privacy independent of disabled link and attachment rules', async () => {
