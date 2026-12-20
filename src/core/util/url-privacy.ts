@@ -2,10 +2,8 @@ import { inspectDomain } from './confusables';
 import { inDomainList, isNtuDomain } from './ntu';
 import { classifyTarget } from './target';
 
-const REDIRECT_HOSTS = [
-  'sng.link', 'bit.ly', 'tinyurl.com', 't.co', 'ow.ly', 'lnkd.in',
-  'list-manage.com', 'safelinks.protection.outlook.com',
-];
+export const SHORTENER_DOMAINS = ['bit.ly', 'tinyurl.com', 't.co', 'ow.ly', 'lnkd.in'] as const;
+const REDIRECT_HOSTS = [...SHORTENER_DOMAINS, 'sng.link', 'list-manage.com', 'safelinks.protection.outlook.com'];
 const MARKETING_KEYS = new Set([
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
   'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic', 'gclid', 'fbclid',

@@ -7,8 +7,8 @@ import { displayedHost, inspectDomain, type DomainWarning } from '../util/confus
 import { parseAttachmentFilename } from '../util/filename';
 import { inDomainList, ntuLookalike } from '../util/ntu';
 import { classifyTarget, isScriptSchemeTarget, normalizeTargetHost, type TargetDecision } from '../util/target';
+import { SHORTENER_DOMAINS } from '../util/url-privacy';
 
-const SHORTENERS = ['bit.ly', 'tinyurl.com'];
 const KNOWN_TRACKERS = ['sng.link'];
 const REDIRECT_PARAMETERS = new Set([
   'url', 'u', 'redirect', 'redirect_uri', 'redirect_url', 'redirecturl', 'next', 'target', 'dest',
@@ -73,8 +73,8 @@ function checkWebLink(
   }
   const allowed = !blocked && inDomainList(host, config.userAllowDomains.map(normalizeTargetHost));
   if (blocked) signals.push(finding('user-blocked', 5, '連結網域在你的封鎖清單裡', evidence));
-  if (!allowed && inDomainList(host, SHORTENERS)) {
-    signals.push(finding('shortener', 1, '連結使用縮網址服務', evidence));
+  if (!allowed && inDomainList(host, SHORTENER_DOMAINS)) {
+    signals.push(finding('shortener', 1, '縮網址可能轉址，最終目的地尚未確認', evidence));
   }
   if (!allowed && signals.some(s => s.points > 0) && fromOrg && fromOrg !== targetOrg && !inDomainList(host, KNOWN_TRACKERS)) {
     signals.push(finding('sender-mismatch', 1, '可疑連結的網域與寄件者網域不同', evidence));

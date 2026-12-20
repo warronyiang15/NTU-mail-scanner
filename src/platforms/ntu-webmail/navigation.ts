@@ -13,6 +13,8 @@ export type MessageLink = HTMLAnchorElement | HTMLAreaElement;
 
 const CONFIRM_DETAILS: Readonly<Record<string, string>> = {
   'link.insecure-http': 'HTTP 連線未加密，傳送的資料可能被讀取或修改',
+  'link.shortener': '縮網址可能轉址，最終目的地尚未確認。請確認寄件者可信再繼續',
+  'link.possible-redirect': '網址包含可能轉址的網域，最終目的地尚未確認。請確認寄件者可信再繼續',
   'link.external-app': '這個連結會要求瀏覽器開啟其他應用程式，請確認你信任寄件者與此操作',
 };
 

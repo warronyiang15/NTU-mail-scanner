@@ -175,14 +175,16 @@ it.each([
   { href: 'https://news.example/share', download: 'private.MSI', reason: '下載' },
   { href: 'https://private:sentinel@news.example/path', reason: '登入資訊' },
   { href: 'https://news.example:8443/path', reason: '非預設連接埠' },
-  { href: 'https://bit.ly/sentinel', reason: '縮網址' },
+  { href: 'https://bit.ly/sentinel', reason: '縮網址可能轉址，最終目的地尚未確認' },
+  { href: 'https://tinyurl.com/sentinel', reason: '縮網址可能轉址，最終目的地尚未確認' },
+  { href: 'https://t.co/sentinel', reason: '縮網址可能轉址，最終目的地尚未確認' },
   { href: 'https://192.0.2.5/path', reason: 'IP 位址' },
   { href: 'https://[2001:db8::1]/path', reason: 'IP 位址' },
   { href: 'https://news.example/path', label: 'my.ntu.edu.tw', reason: '實際目的地不同' },
   { href: 'https://ntu.edu.tw.news.example/path', reason: '臺大網域相似' },
   {
     href: 'https://news.example/?next=https%3A%2F%2Fnext.example%2Fprivate%3Fsentinel%3Dhidden',
-    redirectHost: 'next.example', reason: '可能轉址',
+    redirectHost: 'next.example', reason: '網址包含可能轉址的網域，最終目的地尚未確認',
   },
 ])('confirms $reason on the affected URL', ({ href, label, download, redirectHost, reason }) => {
   const link = add(href);
