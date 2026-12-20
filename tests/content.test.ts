@@ -146,10 +146,36 @@ describe('false alarms we guard against', () => {
     expect(body('We will never ask you to enter your password.')).toEqual([]);
   });
 
-  it('gives a reassurance to anti-scam notices so a forwarded 165 warning stays low', () => {
+  it('identifies anti-scam wording in a forwarded 165 warning without awarding trust', () => {
     const notice = '注意詐騙集團假冒台電簡訊！電費未繳簡訊不會提供網址，請勿上當，有疑問請撥165反詐騙專線。';
-    expect(body(notice)).toContain('content.anti-scam-notice');
+    expect(run(createMail({ text: notice }))).toContainEqual(expect.objectContaining({ id: 'content.anti-scam-notice', points: 0 }));
     expect(points(notice)).toBeLessThan(3);
+  });
+
+  const awarenessSubject = '校園資安宣導';
+  const awarenessNotice = [
+    '詐騙集團可能假冒客服，誘騙民眾點擊不明連結或輸入密碼。',
+    '不法人士可能假冒師長，透過電子郵件要求提供個人資料。',
+    '對於來源不明的訊息，尤其是涉及獎助學金申請、補助款領取等內容，請提高警覺。',
+    '發現異常，立即採取防護措施並尋求協助。',
+    '如發現帳號遭盜用，或不慎點擊不明連結並提供個人資料，請立即變更相關帳號密碼，並通知學校。',
+    '如涉及疑似詐騙，請儘速聯繫金融機構，或撥打165反詐騙專線。',
+  ].join('\n');
+
+  it('does not score examples and defensive advice in an awareness notice as demands', () => {
+    expect(body(awarenessNotice, awarenessSubject)).toEqual(['content.anti-scam-notice']);
+    expect(points(awarenessNotice, awarenessSubject)).toBe(0);
+  });
+
+  it('continues looking for direct demands in the same awareness notice', () => {
+    const demand = '您的帳號已被停用。請立即點擊連結並輸入密碼。獎學金申請請點擊下方連結。';
+    expect(body(`${awarenessNotice}\n${demand}`, awarenessSubject)).toEqual([
+      'content.account-threat',
+      'content.anti-scam-notice',
+      'content.asks-credentials',
+      'content.money-lure',
+      'content.urgency',
+    ]);
   });
 
   it('keeps ordinary NTU-style notices at 0', () => {
@@ -185,6 +211,16 @@ describe('scam domains reported by 165 / MODA', () => {
   it('flags a reported domain that only appears as a link target', () => {
     const mail = createMail({ text: '點這裡看優惠', links: [link(`https://${SHOP}/sale`)] });
     expect(ids(mail)).toContain('content.scam-domain');
+  });
+
+  it('does not discount a listed domain in a message framed as an awareness notice', () => {
+    const { verdict } = scanMail(createMail({
+      subject: '校園資安宣導',
+      text: '詐騙集團假冒客服，請撥打165反詐騙專線查證。',
+      links: [link(`https://${SHOP}/sale`)],
+    }), { linkScan: true, attachmentScan: true });
+    expect(verdict.signals).toContainEqual(expect.objectContaining({ id: 'content.anti-scam-notice', points: 0 }));
+    expect(verdict.score).toBe(5);
   });
 
   it.each([

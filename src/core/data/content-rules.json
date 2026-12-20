@@ -236,8 +236,8 @@
     },
     {
       "id": "content.anti-scam-notice",
-      "points": -2,
-      "title": "信件是在提醒大家防範詐騙（例如轉寄 165 反詐騙宣導），不是詐騙本身",
+      "points": 0,
+      "title": "信件包含反詐騙宣導用語",
       "minHits": 2,
       "zh": [
         "詐騙集團",

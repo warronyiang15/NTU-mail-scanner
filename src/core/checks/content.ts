@@ -82,6 +82,27 @@ export function normalizeEn(text: string): string {
 const NEGATION_ZH = /(請勿|切勿|不會|不要|不得|絕不|絕對不|從不|從未|不可|不需|無需|不必|勿)/;
 const NEGATION_EN = /\b(never|not|don't|do not|won't|will not)\b/;
 
+type AwarenessContext = (before: string, after: string, match: string) => boolean;
+
+const AWARENESS_SUBJECT = /(?:資安|防詐|反詐騙|防範詐騙)宣導/;
+const AWARENESS_CONTEXT: Record<string, AwarenessContext> = {
+  'content.asks-credentials': (before, _, match) =>
+    /(?:誘騙|欺騙)(?:民眾|受害者|收件者|使用者|同學|師生)去?$/.test(before) ||
+    (/^(?:如果|若|如)(?:發現|遇到).{0,80}(?:不慎|誤)$/.test(before) && /^(?:點擊|點選)/.test(match)) ||
+    (/^(?:詐騙集團|不法人士|歹徒|詐騙者)(?:可能|常|會|經常)?(?:假冒|冒用|偽冒)[^,]{1,42},$/.test(before) &&
+      /^(?:透過|通過).{1,12}(?:要求|誘導)/.test(match)),
+  'content.account-threat': (before) => /^(?:如果|若|如)(?:發現|遇到|懷疑)$/.test(before),
+  'content.money-lure': (before, after) =>
+    /^(?:對於|遇到|如收到)[^,]{0,35}(?:來路不明|來源不明|可疑|不明).{0,45}(?:涉及|包含)[^,]{0,30}$/.test(before) &&
+    /^[^,]{0,35}等(?:內容|情形|訊息),(?:請|務必|應)(?:提高警覺|審慎查證|先行查證|保持警覺)(?:,|$)/.test(after),
+  'content.urgency': (before, after) =>
+    (/(?:發現|遇到)異常,請?$/.test(before) && /^採取(?:資安)?防護措施(?:並尋求協助)?(?:,|$)/.test(after)) ||
+    (/^(?:如果|若|如)發現.*帳號(?:遭|被)盜用.*[,、]請?$/.test(before) &&
+      /^(?:變更|更改)(?:相關|原有|自己的)?(?:帳號)?密碼,並通知(?:學校|校方|相關單位)/.test(after)) ||
+    (/^(?:如果|若|如)涉及疑似詐騙.*[,、]請?$/.test(before) &&
+      /^(?:聯繫(?:金融機構|銀行|警方)|撥打(?:165|警政署165)[^,]*)(?:,|$)/.test(after)),
+};
+
 interface CompiledRule extends ContentRule {
   zhRe: RegExp[];
   enRe: RegExp[];
@@ -95,13 +116,26 @@ export const CONTENT_RULES: CompiledRule[] = (rulesData.rules as ContentRule[]).
   enRe: compile(r.en),
 }));
 
-function firstMatch(re: RegExp, text: string, negation: RegExp, negatable: boolean, lookBehind: number): string | null {
+function firstMatch(
+  re: RegExp,
+  text: string,
+  negation: RegExp,
+  negatable: boolean,
+  lookBehind: number,
+  awareness?: AwarenessContext,
+): string | null {
   re.lastIndex = 0;
   for (const m of text.matchAll(re)) {
     if (m[0] === '') continue;
     if (negatable) {
       const before = text.slice(Math.max(0, m.index - lookBehind), m.index);
       if (negation.test(m[0]) || negation.test(before)) continue;
+    }
+    if (awareness) {
+      const before = text.slice(Math.max(0, m.index - 160), m.index).split(/[。!?]/).at(-1) ?? '';
+      const end = m.index + m[0].length;
+      const after = text.slice(end, end + 100).split(/[。!?]/, 1)[0] ?? '';
+      if (awareness(before, after, m[0])) continue;
     }
     return m[0];
   }
@@ -168,13 +202,15 @@ export const checkContent: Check = (mail, ctx) => {
   if (!raw.trim()) return [];
   const zh = normalizeZh(raw);
   const en = normalizeEn(raw);
+  const awarenessNotice = AWARENESS_SUBJECT.test(normalizeZh(mail.subject));
   const signals: Signal[] = [];
 
   for (const rule of CONTENT_RULES) {
     const negatable = rule.negatable ?? false;
+    const awareness = awarenessNotice ? AWARENESS_CONTEXT[rule.id] : undefined;
     const hits: string[] = [];
     for (const re of rule.zhRe) {
-      const m = firstMatch(re, zh, NEGATION_ZH, negatable, 6);
+      const m = firstMatch(re, zh, NEGATION_ZH, negatable, 6, awareness);
       if (m && !hits.includes(m)) hits.push(m);
     }
     for (const re of rule.enRe) {
