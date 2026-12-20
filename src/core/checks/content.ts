@@ -154,10 +154,12 @@ export function findScamDomain(host: string, allow: readonly string[] = []): { l
   return null;
 }
 
-function hostsOf(mail: ParsedMail): Set<string> {
+function hostsOf(mail: ParsedMail, includeLinkTargets: boolean): Set<string> {
   const hosts = new Set<string>();
   for (const m of defangText(`${mail.subject}\n${mail.text}`).matchAll(HOST_IN_TEXT)) hosts.add(m[0]);
-  for (const link of mail.links) if (link.host) hosts.add(link.host.toLowerCase());
+  if (includeLinkTargets) {
+    for (const link of mail.links) if (link.host) hosts.add(link.host.toLowerCase());
+  }
   return hosts;
 }
 
@@ -191,7 +193,7 @@ export const checkContent: Check = (mail, ctx) => {
   }
 
   const found = new Map<string, { listed: string; source: string }>();
-  for (const host of hostsOf(mail)) {
+  for (const host of hostsOf(mail, ctx.linkScan !== false)) {
     const hit = findScamDomain(host, ctx.config.userAllowDomains);
     if (hit && !found.has(hit.listed)) found.set(hit.listed, hit);
   }

@@ -11,7 +11,7 @@ import {
   SCAM_DOMAIN_COUNT,
   simplifiedShare,
 } from '../src/core/checks/content';
-import { analyzeEml } from '../src/core/engine';
+import { analyzeEml, scanMail } from '../src/core/engine';
 import { createMail } from '../src/core/parse/mail';
 import { parseEml } from '../src/core/parse/mime';
 import type { ParsedMail } from '../src/core/types';
@@ -185,6 +185,28 @@ describe('scam domains reported by 165 / MODA', () => {
   it('flags a reported domain that only appears as a link target', () => {
     const mail = createMail({ text: '點這裡看優惠', links: [link(`https://${SHOP}/sale`)] });
     expect(ids(mail)).toContain('content.scam-domain');
+  });
+
+  it.each([
+    [false, '', 'Read more', 0],
+    [true, '', 'Read more', 5],
+    [false, `https://${INVEST}/news`, 'Read more', 5],
+    [false, '', `https://${INVEST}/news`, 5],
+  ] as const)('respects link scanning (%s) while checking written URLs', async (linkScan, subject, label, points) => {
+    const raw = [
+      `Subject: Weekly update ${subject}`,
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      `<a href="https://${SHOP}/sale">${label}</a>`,
+    ].join('\r\n');
+    const mail = await parseEml(raw, TEST_CONFIG);
+    const { verdict } = scanMail(mail, { linkScan, attachmentScan: true });
+    const finding = verdict.signals.find(signal => signal.id === 'content.scam-domain');
+    expect(finding?.points ?? 0).toBe(points);
+    if (!linkScan) {
+      expect(finding?.evidence ?? '').not.toContain(SHOP);
+      expect(verdict.score).toBe(points);
+    }
   });
 
   it('matches subdomains and defanged spellings', () => {

@@ -27,7 +27,7 @@ export function analyzeMailDetailed(
   checks: Check[] = ALL_CHECKS,
   policy: ScanPolicy = DEFAULT_POLICY,
 ): Analysis {
-  const ctx = { config };
+  const ctx = { config, linkScan: policy.linkScan };
   const signals: Signal[] = [];
   const coverage: Analysis['coverage'] = [];
   const disabled: Analysis['disabled'] = [];
