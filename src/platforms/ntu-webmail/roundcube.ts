@@ -57,11 +57,10 @@ export function buildRawMailUrl(pageUrl: string, msg: MessageLocation, token?: s
  * (e.g. the login page after the session expired, or an error page).
  */
 export function looksLikeRawMail(head: string): boolean {
-  const start = head.trimStart().slice(0, 2000);
-  if (/^<(!doctype|html)/i.test(start)) return false;
+  const headers = head.trimStart().split(/\r?\n\r?\n/, 1)[0]!;
   // A raw mail starts with header lines such as "Received:", "From:", "Return-Path:"
   // (no space is required after the colon: "Return-Path:<a@b.c>" is valid too)
-  return /^[A-Za-z][A-Za-z0-9-]*:/.test(start) && /^(from|date|received|message-id):/im.test(start);
+  return /^[A-Za-z][A-Za-z0-9-]*:/.test(headers) && /^(from|date|received|message-id):/im.test(headers);
 }
 
 /**
@@ -75,11 +74,6 @@ export function findRequestToken(inlineScripts: Iterable<string>): string | null
     if (m) return m[1]!;
   }
   return null;
-}
-
-/** Hide token / session values in a URL so it is safe to log or share. */
-export function redactUrl(url: string): string {
-  return url.replace(/((?:token|sid|sess|auth)[^=&]*)=[^&#]*/gi, '$1=REDACTED');
 }
 
 /**
@@ -96,6 +90,13 @@ export function uidFromRowId(rowId: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Roundcube marks the message itself on the row; unread children are a separate state. */
+export function messageRowState(className: string): 'unread' | 'read' | 'unknown' {
+  const classes = className.split(/\s+/);
+  if (!classes.includes('message')) return 'unknown';
+  return classes.includes('unread') && !classes.includes('unroot') ? 'unread' : 'read';
 }
 
 /**

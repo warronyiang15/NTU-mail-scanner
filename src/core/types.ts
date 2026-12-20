@@ -156,6 +156,7 @@ export interface Config {
 /** Extra context passed to every check */
 export interface CheckContext {
   config: Config;
+  linkScan?: boolean;
 }
 
 /**

@@ -1,0 +1,21 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Ordinary directory
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="local-sample"
+
+--local-sample
+Content-Type: text/plain; charset=UTF-8
+
+Local test of ZIP directory inspection.
+--local-sample
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="reports.zip"
+
+UEsDBBQAAAAAAAAAIVxtECAgDQAAAA0AAAAJAAAAbm90ZXMudHh0TWVldGluZyBub3Rlc1BLAwQU
+AAAAAAAAACFctL02exEAAAARAAAAEwAAAHJlcG9ydHMvc3VtbWFyeS5jc3ZJdGVtLENvdW50ClRl
+c3QsM1BLAQIUAxQAAAAAAAAAIVxtECAgDQAAAA0AAAAJAAAAAAAAAAAAAACAAQAAAABub3Rlcy50
+eHRQSwECFAMUAAAAAAAAACFctL02exEAAAARAAAAEwAAAAAAAAAAAAAAgAE0AAAAcmVwb3J0cy9z
+dW1tYXJ5LmNzdlBLBQYAAAAAAgACAHgAAAB2AAAAAAA=
+--local-sample--

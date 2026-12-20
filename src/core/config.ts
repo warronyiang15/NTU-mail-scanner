@@ -1,4 +1,18 @@
 import type { Config } from './types';
+import type { Policy } from '../reputation/types';
+
+export interface ScanPolicy {
+  vt?: Policy;
+  linkScan: boolean;
+  attachmentScan: boolean;
+}
+
+export const DEFAULT_POLICY: ScanPolicy = { linkScan: true, attachmentScan: true };
+
+export function samePolicy(a: ScanPolicy, b: ScanPolicy) {
+  return a.linkScan === b.linkScan && a.attachmentScan === b.attachmentScan &&
+    a.vt?.revision === b.vt?.revision && a.vt?.ready === b.vt?.ready;
+}
 
 export const DEFAULT_CONFIG: Config = {
   // Any NTU server. This is safe because only Authentication-Results written above the point

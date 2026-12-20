@@ -14,7 +14,13 @@ export default defineConfig({
     outDir: resolve(projectRoot, 'dist'),
     emptyOutDir: true,
     rollupOptions: {
-      input: { popup: resolve(projectRoot, 'src/popup/popup.html') },
+      input: { popup: resolve(projectRoot, 'src/popup/popup.html'), worker: resolve(projectRoot, 'src/reputation/worker.ts') },
+      output: {
+        entryFileNames: chunk => chunk.name === 'worker' ? 'worker.js' : 'assets/[name]-[hash].js',
+        codeSplitting: {
+          groups: [{ name: 'unicode', test: /unicode-security\.json|node_modules\/(?:tr46|bidi-js|punycode)\// }],
+        },
+      },
     },
   },
 });

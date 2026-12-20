@@ -1,0 +1,22 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: HTML attachment static
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="training"
+
+--training
+Content-Type: text/plain; charset=utf-8
+
+Synthetic attachment inspection example.
+--training
+Content-Type: text/html; charset=utf-8
+Content-Disposition: attachment; filename="schedule.html"
+Content-Transfer-Encoding: 7bit
+
+<!doctype html>
+<html><head><title>Fixture only</title></head>
+<body>
+<p>Office hours are on Friday.</p>
+<a href="#fixture" download>Example</a>
+</body></html>
+--training--

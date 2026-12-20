@@ -12,12 +12,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "bidi-js": "1.1.0",
+    "htmlparser2": "12.0.0",
     "postal-mime": "^4.2.1",
-    "tldts": "^7.6.9"
+    "postcss-value-parser": "4.2.0",
+    "srcset": "5.0.3",
+    "tldts": "^7.6.9",
+    "tr46": "6.0.0"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",
+    "jsdom": "29.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

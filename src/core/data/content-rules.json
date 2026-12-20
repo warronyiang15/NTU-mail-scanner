@@ -1,0 +1,257 @@
+{
+  "rules": [
+    {
+      "id": "content.asks-credentials",
+      "points": 3,
+      "title": "信件要求你輸入或提供密碼、驗證碼或帳號資料",
+      "negatable": true,
+      "zh": [
+        "(請|需|須|務必|立即|點擊|點選|前往|登入|登錄|透過|通過)[^。!?]{0,12}(輸入|提供|填寫|回覆|確認|更新|驗證|重設|重新設定|告知|核實|補充)[^。!?]{0,8}(密碼|驗證碼|OTP|一次性密碼|信用卡|卡號|安全碼|CVV|身分證|身份證|個人資料|個資|登入資訊|帳號資訊|帳密|銀行帳戶|帳戶資料)",
+        "請[^。!?]{0,12}(完成|進行|重新)?(驗證|確認|更新|啟用|認證|核實)(您的|你的)?(帳號|帳戶|信箱|郵箱|身分|身份|郵件帳號)",
+        "請[^。!?]{0,12}(完成|進行|重新)?(帳號|帳戶|信箱|郵箱|身分|身份|郵件帳號)(驗證|認證|確認|啟用|核實)",
+        "(帳號|帳戶|信箱|郵箱|身分|身份)(驗證|認證|確認|核實)[^。!?]{0,6}(點擊|點選|連結|鏈接|下方|以下|登入|登錄)",
+        "(回覆|回信|回傳)[^。!?]{0,6}(您的|你的)?(帳號|帳密|密碼)",
+        "(點擊|點選|請點|請)[^。!?]{0,6}(登陸|登入|登錄)[^。!?]{0,10}(完成|驗證|確認|升級|遷移|解除)"
+      ],
+      "en": [
+        "(enter|confirm|verify|update|provide|validate|re-?enter|reconfirm)( your)? (password|credentials|login details|account details|account information|email account|mailbox|identity|card details|billing information|banking details)",
+        "(log ?in|sign ?in)( now)? to (verify|confirm|keep|restore|avoid|reactivate|unlock|update|secure)",
+        "verify your (account|email|mailbox|identity)",
+        "(click|tap)( on)? (here|the link|the button|below) to (verify|confirm|validate|reactivate|unlock|restore|update your)",
+        "(re-?validate|renew|upgrade|reactivate) (your )?(email |mail |web ?mail )?(account|mailbox|quota)",
+        "\\baccount verification\\b",
+        "(log ?on|log ?in|sign ?in)( now)? (to|and) (update|verify|confirm|activate|keep|cancel)",
+        "(update|confirm|verify) your (security question|billing information|online banking|banking information|account information)",
+        "(verify|unlock|validate|sync|connect|restore) your (crypto |trust |metamask )?wallet",
+        "(recovery|seed|secret|mnemonic) phrase"
+      ]
+    },
+    {
+      "id": "content.account-threat",
+      "points": 2,
+      "title": "信件說你的帳號或信箱會被停用、凍結或已經滿了",
+      "zh": [
+        "(帳號|帳戶|信箱|郵箱|電子郵件|郵件帳號|密碼|學生證|校園帳號)[^。!?]{0,6}(將|即將|已|已經|會|可能|被|遭)(被|遭)?(停用|凍結|鎖定|刪除|關閉|暫停|終止|註銷|失效|到期|過期|封鎖|停權|限制使用)",
+        "(信箱|郵箱|郵件|雲端)(容量|空間|儲存|存儲)[^。!?]{0,6}(已滿|不足|超過|超出|即將用盡|即將滿|已達|達到|上限|很小)",
+        "(超過|超出)(儲存|配額|容量)(限制|上限)?",
+        "無法(接收|收取|寄送|發送|收發)(新的?)?(郵件|信件)",
+        "暫停(收發信|收發|發信|收信)",
+        "(帳號|帳戶|登入)(異常|有異常|出現異常|遭盜用|被盜用|存在風險|有風險)",
+        "(信箱|郵箱)(停用|回收|註銷)(保留)?通知",
+        "(最終|最後)警告",
+        "(即將|已經|已)(達到|超過|超出)(容量|儲存|空間)?(上限|限制)",
+        "(帳號|帳戶|信箱|郵箱)[^。!?]{0,8}(停用|凍結|鎖定|刪除|關閉|暫停|註銷|封鎖|停權)"
+      ],
+      "en": [
+        "(account|mailbox|email|password|wallet)( will| has been| is| may| has)( be)?( temporarily)? (suspended|deactivated|disabled|locked|closed|terminated|deleted|expired?|blocked|restricted|limited|compromised)",
+        "mailbox( storage| quota| size)?( is)? (full|almost full|over quota|running low)",
+        "(quota|storage)( limit)? (exceeded|reached)",
+        "password( is| will| has)? expir",
+        "(final|last) (warning|notice)\\b",
+        "(deactivation|suspension) (warning|notice)",
+        "(incoming|pending|queued) (emails?|messages?|mails?)( are| is| on| have been)? (pending|queued|blocked|on hold|held|suspended)",
+        "messages? (are )?(queued|pending delivery|on hold)",
+        "(exceed(ed|s)?|reached|almost exceed) (it'?s |its |the |your )?(quota|storage|limit)",
+        "quota( has)? reached \\d+ ?%",
+        "(not|unable to) (be able to )?send or receive",
+        "request(ed)? (to|for) (the )?(shutdown|shut down|closure|deactivation|termination) (of )?(your )?(email|account|mailbox)",
+        "(suspicious|unusual|irregular|unauthori[sz]ed|unknown) (sign[- ]?(in|on)s?|log[- ]?ins?|access|activit(y|ies)|attempts?|ip address)",
+        "(account|access)( has been| was| is| have been)?( temporarily)? (limited|locked|lock|suspended|on hold)"
+      ]
+    },
+    {
+      "id": "content.fake-it-notice",
+      "points": 1,
+      "title": "信件以「信箱升級、系統遷移」等系統通知為名",
+      "zh": [
+        "(信箱|郵箱|郵件|OA|帳號)(系統)?(在線|線上)?(升級|遷移)",
+        "郵件(安全)?(管理員|管理專員|伺服器管理員|服務器管理員)",
+        "(郵件|郵箱|信箱)系統(進行)?(切換|遷移|升級)",
+        "雲郵箱",
+        "(磁盤|磁碟|郵箱|信箱)空間升級"
+      ],
+      "en": [
+        "(email|mailbox|webmail|account) (upgrade|migration|validation|verification) (required|needed|notice|pending)",
+        "(it|help ?desk|system) (administrator|admin) team",
+        "(it|system|email|mail|webmail) (administrator|admin) (today )?(upgraded|has upgraded|is upgrading)",
+        "major system upgrade"
+      ]
+    },
+    {
+      "id": "content.urgency",
+      "points": 1,
+      "title": "用期限或後果催促你馬上行動",
+      "zh": [
+        "\\d+(小時|個小時|分鐘|天|日|個工作天)(內|之內|以內)",
+        "(立即|立刻|馬上|儘速|盡速|盡快|儘快|即刻|今日內|今天內|請今日)",
+        "(最後|最終)(通知|期限|機會)",
+        "否則(將|會|即|視同)",
+        "逾期(未|將|不|視同)",
+        "限時"
+      ],
+      "en": [
+        "within \\d+ (hours?|days?|minutes?)",
+        "\\b(urgent|immediately|asap|action required|right away)\\b"
+      ]
+    },
+    {
+      "id": "content.money-lure",
+      "points": 2,
+      "title": "以薪資、補助、退稅、獎學金或中獎為理由，要你點連結、看附件或提供帳戶",
+      "zh": [
+        "(薪資|薪水|工資|獎學金|助學金|工讀金|退款|退稅|退費|補助款?|補貼|津貼|中獎|獎金|紅包|賠償金?|退還|補發|紅利)[^。!?]{0,15}(領取|申請|匯款|入帳|帳戶|轉帳|點擊|點選|連結|鏈接|填寫|登入|登錄|下發|已發放|查收|附件|掃碼|掃描|下圖)",
+        "恭喜(您|你)[^。!?]{0,10}(中獎|獲得|抽中|贏得)",
+        "(退稅|納稅|稅務|個稅)(申報|匯算|清繳)[^。!?]{0,10}(通知|附件|點擊|點選|連結|填寫)"
+      ],
+      "en": [
+        "(refund|tax return|scholarship|salary|payroll|prize|reward|compensation|bonus)\\b[^.!?]{0,40}\\b(claim|click|verify|confirm|bank account|receive)",
+        "you( have)? won(?![’'])\\b",
+        "(pending|incoming|outstanding) (e-?payment|payment|transfer|amount)[^.!?]{0,40}(approve|receive|release|click|update)",
+        "congratulations[^.!?]{0,40}(you have been|you've been|you are|you were) (chosen|selected)",
+        "(claim|redeem) your (reward|prize|gift|bonus|voucher|tokens?|airdrop)"
+      ]
+    },
+    {
+      "id": "content.payment-change",
+      "points": 2,
+      "title": "信件要你改匯款到新的帳戶（常見的商業郵件詐騙）",
+      "negatable": true,
+      "zh": [
+        "(更改|變更|更新|改用|換成|使用新)的?(匯款|收款|付款|轉帳)(帳戶|帳號|銀行)",
+        "(新|另一個|以下)的?(匯款|收款)(帳戶|帳號)"
+      ],
+      "en": [
+        "(new|updated|changed) (bank|banking|payment|remittance) (details|account|information)"
+      ]
+    },
+    {
+      "id": "content.gift-card",
+      "points": 2,
+      "title": "信件要你購買禮物卡或遊戲點數",
+      "zh": [
+        "(購買|買|代購|幫忙買|幫我買)[^。!?]{0,8}(禮物卡|禮品卡|點數卡|遊戲點數|GASH|MYCARD|ITUNES|APPLE卡|GOOGLEPLAY)"
+      ],
+      "en": [
+        "(buy|purchase|get me)[^.!?]{0,20}gift ?cards?"
+      ]
+    },
+    {
+      "id": "content.delivery-bill",
+      "points": 2,
+      "title": "以包裹無法投遞或帳單欠費為由要你付款",
+      "zh": [
+        "(包裹|快遞|貨件|郵包|物流)[^。!?]{0,12}(無法(投遞|配送|送達)|地址(不完整|錯誤|有誤)|補繳|支付|運費|關稅|待領|重新(配送|投遞))",
+        "(電費|水費|停車費|罰單|罰款|欠費|通行費|ETC|稅款|健保費)[^。!?]{0,12}(逾期|欠繳|未繳|補繳|點擊|點選|連結)"
+      ],
+      "en": [
+        "(package|parcel|shipment)[^.!?]{0,30}(could not be delivered|undeliverable|incomplete address|customs fee|redeliver)",
+        "(parcel|package|shipment)[^.!?]{0,60}(unable to deliver|incorrect (delivery )?(details|address)|returned to (the )?(office|sender)|pending payment|(shipping|handling|customs|delivery) (cost|fee|charge)s?)"
+      ]
+    },
+    {
+      "id": "content.document-lure",
+      "points": 1,
+      "title": "信件只叫你打開附件或下圖查看文件、帳單",
+      "zh": [
+        "(請|務必|及時)[^。!?]{0,4}(查收|查看|下載|開啟|打開)[^。!?]{0,4}(附件|文件|下圖|檔案|對帳單|帳單|發票|付款通知)",
+        "(查看|查收)(下圖|附件|附檔)"
+      ],
+      "en": [
+        "(see|open|view|download) (the )?attached (invoice|document|file|payment|statement)",
+        "(invoice|payment advice|remittance advice|statement) (is )?attached",
+        "(find|see|download|view) (the )?attach(ed)? (document|receipt|statement|invoice|file)s?",
+        "(view|access) your (files|documents?) here",
+        "documents? (uploaded|shared) (for|with) you"
+      ]
+    },
+    {
+      "id": "content.investment-scam",
+      "points": 2,
+      "title": "信件有假投資常見的話術（保證獲利、帶單、投資群組）",
+      "minHits": 2,
+      "zh": [
+        "(保證獲利|穩賺不賠|穩賺|零風險|無風險)",
+        "(高報酬|高獲利|翻倍|日賺|月入|被動收入)",
+        "(飆股|明牌|帶單|老師帶|內線消息|股票群|投資群)",
+        "(虛擬貨幣|加密貨幣|USDT|泰達幣|比特幣|挖礦)",
+        "加(入)?(LINE|賴|LINEID|WHATSAPP|TELEGRAM|微信)"
+      ],
+      "en": [
+        "guaranteed (profit|return)s?",
+        "(crypto|usdt|bitcoin) (investment|trading|mining)"
+      ]
+    },
+    {
+      "id": "content.advance-fee",
+      "points": 2,
+      "title": "信件有「預付款詐騙」的話術（鉅額資金、轉帳、受益人、保密）",
+      "minHits": 2,
+      "zh": [
+        "(遺產|遺囑|繼承|受益人)[^。!?]{0,10}(美元|萬|轉帳|資金|匯款)",
+        "(鉅額|巨額)(資金|款項|美元)",
+        "(保密|機密)(處理|進行|交易)"
+      ],
+      "en": [
+        "\\b(million|\\d{1,3}(,\\d{3}){2,}) ?(united states |us |u\\.s\\. )?(dollars|usd)",
+        "(transfer|transaction|release) of (the |this )?(fund|funds|sum)",
+        "next of kin",
+        "\\bbeneficiary\\b",
+        "(strictly|highly|absolutely) confidential",
+        "(late|deceased) (husband|father|client|customer)"
+      ]
+    },
+    {
+      "id": "content.marketing-spam",
+      "points": 1,
+      "title": "信件有大量廣告信的特徵（加微信 / LINE、退訂、如有打擾）",
+      "minHits": 2,
+      "zh": [
+        "(加|添加|聯繫|聯絡)[^。!?]{0,4}(微信|LINE|賴|WHATSAPP|TELEGRAM|QQ)",
+        "微信同號",
+        "退訂",
+        "(如有|若有)打擾[^。!?]{0,4}(海涵|見諒|諒解|包涵)",
+        "不希望(再)?收到"
+      ],
+      "en": [
+        "\\bunsubscribe\\b",
+        "\\bopt[ -]out\\b",
+        "remove yourself",
+        "no longer wish to receive"
+      ]
+    },
+    {
+      "id": "content.spam-gambling",
+      "points": 2,
+      "title": "信件是博弈、借貸、發票買賣、假學歷或成人廣告（垃圾信）",
+      "zh": [
+        "(娛樂城|線上博弈|博弈網|百家樂|老虎機|運彩|首儲|儲值送|體驗金|返水)",
+        "(免審核|免保人|免照會|小額借款|快速借款|代辦貸款|當日撥款|急用錢|免聯徵)",
+        "(代開|代辦|出售|提供)(各類|正規|增值稅)?(發票|稅票)|稅票|(普票|專票)[^。!?]{0,6}(保證|正規)",
+        "(學歷|學位|文憑|證書)[^。!?]{0,4}(速辦|代辦|永久可查)",
+        "(成人影片|約砲|一夜情|援交|裸聊|成人直播|車震|無聖光)"
+      ],
+      "en": [
+        "\\b(viagra|cialis|levitra|replica watch(es)?|penis|enlargement|online casino|free spins|sports betting|payday loan|welcome bonus|free chip|wagering)\\b"
+      ]
+    },
+    {
+      "id": "content.anti-scam-notice",
+      "points": -2,
+      "title": "信件是在提醒大家防範詐騙（例如轉寄 165 反詐騙宣導），不是詐騙本身",
+      "minHits": 2,
+      "zh": [
+        "詐騙集團",
+        "165(反詐騙|專線|全民防騙)?",
+        "反詐騙",
+        "(請勿|切勿|不要)(上當|受騙|輕信)",
+        "(謹防|小心|防範|慎防)(詐騙|受騙)",
+        "(假冒|冒用|偽冒)[^。!?]{0,12}(名義|身分|簡訊|網站|客服)"
+      ],
+      "en": [
+        "\\b(phishing|scam) (alert|warning|awareness)\\b",
+        "\\bthis is a (phishing|scam)\\b",
+        "\\bnever ask (you )?for your password\\b"
+      ]
+    }
+  ]
+}

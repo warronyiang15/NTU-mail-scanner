@@ -1,8 +1,9 @@
 import { createMail } from '../../core/parse/mail';
+import { MAX_HTML_ITEMS } from '../../core/parse/html-limits';
 import type { Link } from '../../core/types';
-import { hostOf } from '../../core/util/domain';
 import type { MailboxAdapter } from '../types';
 import { fetchRawMail } from './fetch-raw';
+import { readTarget, type MessageLink } from './navigation';
 import { parseMessageLocation } from './roundcube';
 
 /**
@@ -39,11 +40,13 @@ export const ntuWebmailAdapter: MailboxAdapter = {
     // TODO: read sender / subject / attachment names from the header area once its markup is confirmed.
     const body = document.querySelector<HTMLElement>('#messagebody');
     if (!body) return null;
-    const links: Link[] = [...body.querySelectorAll<HTMLAnchorElement>('a[href]')].map((a) => ({
-      href: a.href,
-      text: (a.textContent ?? '').trim(),
-      host: hostOf(a.href),
-    }));
+    const links: Link[] = [];
+    for (const link of body.querySelectorAll<MessageLink>('a[href],area[href]')) {
+      if (links.length >= MAX_HTML_ITEMS) break;
+      const { decision } = readTarget(link);
+      const text = (link.textContent || link.getAttribute('alt') || '').trim();
+      links.push({ href: decision.original, text, host: decision.host });
+    }
     return createMail({ source: 'dom', text: body.innerText, links });
   },
 };

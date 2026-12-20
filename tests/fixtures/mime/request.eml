@@ -1,0 +1,17 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: MIME request
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="sample"
+
+--sample
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+本週課程已更新。
+--sample
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>本週課程已更新。</p><p>請輸入您的<strong>驗證碼</strong>。</p>
+--sample--

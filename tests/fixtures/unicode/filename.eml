@@ -1,0 +1,21 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Filename controls
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="sample-boundary"
+
+--sample-boundary
+Content-Type: text/plain; charset=UTF-8
+
+Local filename tests with two plain-text placeholders.
+--sample-boundary
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename*=UTF-8''report%E2%80%AEfdp.lnk
+
+INERT PLACEHOLDER
+--sample-boundary
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename*=UTF-8''notes.t%E2%80%8Bxt
+
+INERT PLACEHOLDER
+--sample-boundary--

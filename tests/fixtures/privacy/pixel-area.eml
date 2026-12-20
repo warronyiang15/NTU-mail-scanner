@@ -1,0 +1,12 @@
+From: Campus Newsletter <newsletter@updates.example>
+To: Reader <reader@example.org>
+Subject: Image area test - 2x2 and 2x5
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>兩張外部圖片中，只有 2 × 2 的圖片面積小於 10 平方像素。</p>
+<img src="https://small.example/image.png" width="2" height="2" alt="">
+<img src="https://boundary.example/image.png" width="2" height="5" alt="">
+</body></html>

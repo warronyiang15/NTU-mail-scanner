@@ -1,8 +1,9 @@
 import PostalMime, { type Address as PMAddress, type RawEmail } from 'postal-mime';
-import type { Address, Attachment, Config, ParsedMail } from '../types';
+import type { Address, Attachment, Config } from '../types';
 import { pickTrustedAuthResults } from './auth-results';
-import { extractLinks, htmlToText } from './html';
+import { inspectHtml, mergeLinks, type MailWithHtml } from './html';
 import { toAddress } from './mail';
+import { readMimeStructure } from './mime-alternatives';
 
 function flatten(list: PMAddress[] | PMAddress | undefined): Address[] {
   if (!list) return [];
@@ -18,18 +19,25 @@ function toBytes(content: ArrayBuffer | Uint8Array | string): Uint8Array {
 }
 
 /** Raw mail (.eml content) → ParsedMail */
-export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>): Promise<ParsedMail> {
+export async function parseEml(
+  raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>, { sourceCapped = false, verifyFiles = false } = {},
+): Promise<MailWithHtml> {
   const email = await PostalMime.parse(raw);
+  const { alternatives, charsets, verified } = await readMimeStructure(raw, email, sourceCapped, verifyFiles);
 
   const headers = email.headers.map((h) => ({ key: h.key, value: h.value }));
   const html = email.html ?? null;
-  const text = email.text?.trim() ? email.text : html ? htmlToText(html) : '';
+  const htmlInfo = html ? inspectHtml(html) : undefined;
+  const text = email.text?.trim() ? email.text : htmlInfo?.text ?? '';
 
-  const attachments: Attachment[] = email.attachments.map((a) => {
+  const attachments: Attachment[] = email.attachments.map((a, index) => {
     const content = toBytes(a.content);
+    const charset = charsets[index];
     return {
       filename: a.filename ?? '',
       mimeType: a.mimeType.toLowerCase(),
+      ...(charset !== undefined ? { charset } : {}),
+      ...(verified.has(index) ? { verified: true } : {}),
       size: content.byteLength,
       content,
     };
@@ -37,6 +45,8 @@ export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuths
 
   return {
     source: 'eml',
+    ...(sourceCapped ? { sourceCapped } : {}),
+    ...(alternatives === undefined ? {} : { alternatives }),
     from: flatten(email.from)[0] ?? null,
     replyTo: flatten(email.replyTo),
     to: flatten(email.to),
@@ -46,7 +56,8 @@ export async function parseEml(raw: RawEmail, config: Pick<Config, 'trustedAuths
     headers,
     text,
     html,
-    links: extractLinks(html, text),
+    htmlInfo,
+    links: mergeLinks(htmlInfo?.anchors ?? [], [email.text, htmlInfo?.unlinkedText].join('\n')),
     attachments,
     auth: pickTrustedAuthResults(headers, config),
   };

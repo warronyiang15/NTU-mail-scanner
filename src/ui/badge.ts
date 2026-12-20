@@ -1,10 +1,13 @@
+import { isLinkPrivacy, PIXEL_ID } from '../core/checks/privacy';
 import type { Verdict } from '../core/types';
-import { LEVEL_TEXT } from './render';
+import type { Analysis } from '../core/engine';
+import { MIME_UNAVAILABLE } from '../core/preview';
+import { describeVerdict, disabledText } from './render';
 
 /** State of the small score badge shown next to a mail in the message list. */
 export type BadgeState =
   | { kind: 'pending' }
-  | { kind: 'done'; verdict: Verdict; partial: boolean }
+  | { kind: 'done'; verdict: Verdict; partial: boolean; disabled?: Analysis['disabled']; containerNotices?: string[]; mimeUnavailable?: boolean; vt?: 'ask' | 'flagged' | 'pending' | 'skipped' }
   | { kind: 'error'; reason: string };
 
 const STYLE = `
@@ -47,12 +50,25 @@ export function setBadge(host: HTMLElement, state: BadgeState): void {
   }
 
   const v = state.verdict;
-  b.className = `b ${v.level}`;
-  b.textContent = String(v.score);
+  const limited = state.partial || !!state.disabled?.length;
+  const { privacy, reasons, incomplete, label, authWarning } = describeVerdict(v, limited, !!state.containerNotices?.length);
+  b.className = 'b ' + (incomplete ? 'pending' : v.level);
+  const highlight = privacy.some(s => s.id === PIXEL_ID || isLinkPrivacy(s));
+  b.textContent = String(v.score) + (limited ? '*' : '') + (highlight ? ' · 隱私' : '');
+  if (state.vt === 'flagged') {
+    b.className = 'b danger';
+    b.textContent += ' · VT ⚠';
+  } else if (state.vt) b.textContent += state.vt === 'ask' ? ' · VT 待確認' : state.vt === 'pending' ? ' · VT…' : ' · VT?';
   host.title = [
-    `NTU Mail Scanner：${v.score}/10 ${LEVEL_TEXT[v.level]}`,
-    ...(v.authChecked ? [] : ['⚠ 未驗證寄件者']),
-    ...v.signals.slice(0, 3).map((s) => `• ${s.title}`),
-    ...(state.partial ? ['（只讀了信件開頭，點開信件可看完整結果）'] : []),
+    `NTU Mail Scanner：${v.score}/10 ${state.vt === 'flagged' ? 'VirusTotal 偵測到威脅' : label}`,
+    ...(state.vt === 'ask' ? ['請在純文字預覽中確認要查詢的網域'] : state.vt === 'pending' ? ['VirusTotal 查詢中'] : state.vt === 'skipped' ? ['VirusTotal 部分項目未完成'] : []),
+    ...(authWarning ? [authWarning] : []),
+    ...(state.disabled?.length ? [disabledText(state.disabled)] : []),
+    ...(state.containerNotices ?? []),
+    ...(state.mimeUnavailable ? [MIME_UNAVAILABLE] : []),
+    ...reasons.slice(0, 3).map((s) => `• ${s.title}`),
+    ...(privacy.length ? ['隱私 · ' + privacy.map(s => s.title).join(' · ')] : []),
+    ...(privacy.some(s => s.category === 'content') ? ['無法確認資源是否已載入。'] : []),
+    ...(state.partial ? ['* 內容不完整，部分連結或附件可能尚未檢查'] : []),
   ].join('\n');
 }

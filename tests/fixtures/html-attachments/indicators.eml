@@ -1,0 +1,22 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: HTML attachment indicators
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="training"
+
+--training
+Content-Type: text/plain; charset=utf-8
+
+Synthetic attachment inspection example.
+--training
+Content-Type: text/html; charset=utf-8
+Content-Disposition: attachment; filename="example.html"
+Content-Transfer-Encoding: 7bit
+
+<!doctype html>
+<html><head><title>Fixture only</title></head>
+<body>
+<script>function sample(){return new Blob([])}</script>
+<a href="#fixture" download>Example</a>
+</body></html>
+--training--

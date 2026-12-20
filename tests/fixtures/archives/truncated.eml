@@ -1,0 +1,19 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Missing directory
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="local-sample"
+
+--local-sample
+Content-Type: text/plain; charset=UTF-8
+
+Local test of ZIP directory inspection.
+--local-sample
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="partial.zip"
+
+UEsDBBQAAAAIAAAAIVyPlTawGgAAABgAAAAKAAAAcmVhZG1lLnR4dPPMSy0qUSjISUxOzcjPSUkt
+KlbIz8up1AMAUEsDBBQAAAAIAAAAIVxp+8dCJwAAACUAAAAZAAAAcmVwb3J0cy9yZXBvcnQucGRm
+LnYyLkxuSwvwcfT0UwhxjQhR8PfzidRR8PMPUXBUCHJ19FEI9vAPCnEODdEDAA==
+--local-sample--

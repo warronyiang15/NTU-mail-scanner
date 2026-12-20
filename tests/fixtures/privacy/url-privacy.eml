@@ -1,0 +1,10 @@
+From: Newsletter <newsletter@example.org>
+To: Student <b12345678@ntu.edu.tw>
+Subject: URL privacy example
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<p><a href="https://news.example/article?id=123&amp;utm_source=synthetic-news&amp;id=456#part">News</a></p>
+<p><a href="https://news.example/read?contact=b12345678%40ntu.edu.tw">Personal link</a></p>
+<p><a href="https://news.example/course?ref=b12345678">Student link</a></p>
+<p><a href="https://news.example/reset?token=synthetic-key&amp;utm_campaign=synthetic-news">Reset link</a></p>

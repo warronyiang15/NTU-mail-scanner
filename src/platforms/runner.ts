@@ -1,81 +1,48 @@
-import { DEFAULT_CONFIG } from '../core/config';
-import { analyzeMail } from '../core/engine';
+import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../core/config';
+import { scanMail, type Analysis } from '../core/engine';
+import { MAX_HTML_ITEMS } from '../core/parse/html-limits';
 import { parseEml } from '../core/parse/mime';
-import type { ParsedMail, Verdict } from '../core/types';
-import { createPanelRoot, renderVerdict } from '../ui/render';
+import type { ParsedMail } from '../core/types';
+import { createPanelRoot, renderAnalysis } from '../ui/render';
+import { startReports, verifyAttachments } from '../reputation/client';
+import { showReports } from '../ui/reputation';
+import type { createNavigationGuard } from './ntu-webmail/navigation';
 import type { MailboxAdapter, OpenMessage } from './types';
 
 const PANEL_ATTR = 'data-ntu-mail-scanner';
 
-/**
- * Development aid: log what the scanner read from each mail to the DevTools console
- * (in the frame that shows the mail). Turn off before release.
- */
-const DEBUG = true;
-
-function logMail(adapter: MailboxAdapter, mail: ParsedMail, verdict: Verdict): void {
-  if (!DEBUG) return;
-  console.info(`[ntu-mail-scanner] ${adapter.name}: read mail`, {
-    source: mail.source,
-    from: mail.from,
-    replyTo: mail.replyTo.map((a) => a.address),
-    subject: mail.subject,
-    textPreview: mail.text.slice(0, 200),
-    links: mail.links.map((l) => l.href),
-    attachments: mail.attachments.map((a) => `${a.filename} (${a.mimeType}, ${a.size} B)`),
-    // Every Authentication-Results header, top first: used to fill in trustedAuthservIds (SPEC Q3)
-    authResultsHeaders: mail.headers.filter((h) => h.key === 'authentication-results').map((h) => h.value),
-    trustedAuth: mail.auth,
-    verdict,
-  });
-
-  // Plain-text copy of the Authentication-Results headers (top first), easy to copy and share.
-  const authHeaders = mail.headers.filter((h) => h.key === 'authentication-results');
-  console.info(
-    authHeaders.length > 0
-      ? `[ntu-mail-scanner] Authentication-Results headers (top first):\n${authHeaders
-          .map((h, i) => `#${i + 1} ${h.value}`)
-          .join('\n')}`
-      : `[ntu-mail-scanner] no Authentication-Results headers (source: ${mail.source})`,
-  );
-}
-
-async function readMail(adapter: MailboxAdapter, msg: OpenMessage): Promise<ParsedMail | null> {
-  const raw = await adapter.fetchRawEml(msg).catch((err: unknown) => {
-    console.warn(`[ntu-mail-scanner] ${adapter.name}: could not fetch the raw mail`, err);
+async function readMail(adapter: MailboxAdapter, msg: OpenMessage, verifyFiles: boolean): Promise<ParsedMail | null> {
+  const raw = await adapter.fetchRawEml(msg).catch(() => {
+    console.warn(`[ntu-mail-scanner] ${adapter.name}: could not fetch the raw mail`);
     return null;
   });
-  if (raw) return parseEml(raw, DEFAULT_CONFIG);
+  if (raw) return parseEml(raw, DEFAULT_CONFIG, { verifyFiles });
   return adapter.readFromDom(msg);
 }
 
-async function analyzeOpenMessage(adapter: MailboxAdapter, msg: OpenMessage): Promise<Verdict | null> {
-  const mail = await readMail(adapter, msg);
-  if (!mail) return null;
-  const verdict = analyzeMail(mail, DEFAULT_CONFIG);
-  logMail(adapter, mail, verdict);
-  return verdict;
-}
-
-function showPanel(msg: OpenMessage, verdict: Verdict): void {
+function showPanel(msg: OpenMessage, result: Analysis) {
   document.querySelectorAll(`[${PANEL_ATTR}]`).forEach((e) => e.remove());
   const host = document.createElement('div');
   host.setAttribute(PANEL_ATTR, msg.id);
   msg.anchor.before(host);
-  renderVerdict(createPanelRoot(host), verdict);
+  renderAnalysis(createPanelRoot(host), result);
+  return host.shadowRoot!.querySelector<HTMLElement>('.panel')!;
 }
 
 export interface OpenMailScanner {
   /** Turn scanning of opened mails on or off; turning it off removes the panel. */
-  setEnabled(on: boolean): void;
+  setEnabled(on: boolean, policy?: ScanPolicy): void;
 }
 
 /**
  * Automatic scanning: watch the page and scan each time the user opens a new mail.
  * Starts disabled; call setEnabled(true) once the settings are loaded.
  */
-export function startScanner(adapter: MailboxAdapter): OpenMailScanner {
+export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<typeof createNavigationGuard>): OpenMailScanner {
+  let stop: ReturnType<typeof startReports> | undefined;
   let enabled = false;
+  let policy = DEFAULT_POLICY;
+  let generation = 0;
   let lastId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let observer: MutationObserver | null = null;
@@ -84,18 +51,45 @@ export function startScanner(adapter: MailboxAdapter): OpenMailScanner {
     if (!enabled) return;
     const msg = adapter.getOpenMessage();
     if (!msg || msg.id === lastId) return;
+    stop?.();
+    navigation?.clearEvidence();
     lastId = msg.id;
+    const current = ++generation;
     try {
-      const verdict = await analyzeOpenMessage(adapter, msg);
-      if (enabled && verdict && adapter.getOpenMessage()?.id === msg.id) showPanel(msg, verdict);
-    } catch (err) {
-      console.error(`[ntu-mail-scanner] ${adapter.name}: scan failed`, err);
+      const mail = await readMail(adapter, msg, verifyAttachments(policy));
+      const active = adapter.getOpenMessage();
+      if (enabled && current === generation && mail && active?.id === msg.id) {
+        const panel = showPanel(active, scanMail(mail, policy));
+        if (policy.linkScan && navigation) {
+          navigation.setSource(msg.id, mail.links, mail.to.slice(0, MAX_HTML_ITEMS).map(recipient => recipient.address));
+          if (mail.to.length <= MAX_HTML_ITEMS) navigation.showCleanup(msg.id, panel);
+        }
+        stop = startReports(mail, policy, 'open', msg.id,
+          () => enabled && current === generation && panel.isConnected && adapter.getOpenMessage()?.id === msg.id,
+          (items, urls) => {
+            showReports(panel, items, event => {
+              if (event.isTrusted && enabled && current === generation && adapter.getOpenMessage()?.id === msg.id) stop?.refresh();
+            });
+            navigation?.setFlagged(msg.id, urls);
+          });
+      }
+    } catch {
+      console.error(`[ntu-mail-scanner] ${adapter.name}: scan failed`);
     }
   };
 
   return {
-    setEnabled(on) {
-      if (on === enabled) return;
+    setEnabled(on, next = DEFAULT_POLICY) {
+      if (on === enabled && samePolicy(policy, next)) return;
+      policy = next;
+      stop?.();
+      navigation?.clearEvidence();
+      generation++;
+      observer?.disconnect();
+      observer = null;
+      clearTimeout(timer);
+      lastId = null; // scan the same mail again if turned back on
+      document.querySelectorAll(`[${PANEL_ATTR}]`).forEach((e) => e.remove());
       enabled = on;
       if (on) {
         // The page changes often; wait until it has been quiet for 300 ms before checking.
@@ -105,12 +99,6 @@ export function startScanner(adapter: MailboxAdapter): OpenMailScanner {
         });
         observer.observe(document.body, { childList: true, subtree: true });
         void tick();
-      } else {
-        observer?.disconnect();
-        observer = null;
-        clearTimeout(timer);
-        lastId = null; // scan the same mail again if turned back on
-        document.querySelectorAll(`[${PANEL_ATTR}]`).forEach((e) => e.remove());
       }
     },
   };

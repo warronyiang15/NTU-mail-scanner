@@ -1,0 +1,10 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: Domain comparisons
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<p>Local domain comparison tests.</p>
+<a href="https://tearn.example/review">team.example</a>
+<a href="https://sc&#x3bf;pe.test/">Review</a>
+<a href="https://ordinary.example/">Other</a>

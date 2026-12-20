@@ -38,6 +38,37 @@
       button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
       button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
+      /* Keep preview controls outside the status poll's replaceChildren target. */
+      #preview-list { max-height: 164px; overflow-y: auto; }
+      #preview-list button { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+                             border: none; border-radius: 4px; padding: 6px 3px; }
+      #preview-list button:hover { background: var(--bg); }
+      #preview-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      #preview-list .action { margin-left: auto; color: var(--accent); flex: none; }
+      #preview-list .small { flex: none; }
+      .privacy-tag, .privacy-summary, #reader .privacy { color: #215781; background: #edf5fc; border-radius: 5px; }
+      .privacy-tag { padding: 1px 4px; }
+      .privacy-summary, #reader .privacy { padding: 7px 9px; margin-top: 8px; }
+      .privacy-summary b { margin-right: 8px; }
+      #reader .privacy small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+      #reader { overflow-wrap: anywhere; }
+      #reader .row { justify-content: space-between; margin-top: 0; }
+      #reader .row h2 { margin: 0; color: var(--accent); }
+      #reader .notice { background: #fff4d6; color: #764300; padding: 6px 8px; border-radius: 4px; }
+      #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
+      #reader ul { padding-left: 18px; }
+      #reader li small { display: block; color: #784500; }
+      #reader .members { border-left: 2px solid var(--caution); padding-left: 20px; max-height: 196px; overflow: auto; }
+      #reader .members li { margin: 6px 0; }
+      #reader .file-suffix { display: block; color: var(--muted); font-size: 12px; }
+      #reader .resources { margin: 7px 0; padding: 0; list-style: none; max-height: 186px; overflow-y: auto; }
+      .resources li { padding: 5px 8px; background: white; border-radius: 4px; color: var(--muted); font-size: 12px; }
+      .resources li + li { margin-top: 5px; }
+      .resources .suspected { background: #fff4d6; border-left: 3px solid #ce8000; color: #703e00; }
+      .resource-heading { display: flex; justify-content: space-between; font-weight: 600; }
+      #reader-subject { font-size: 15px; margin-bottom: 12px; }
+      #reader-content h2 { color: var(--muted); font-weight: 500; border-top: 1px solid var(--line); padding-top: 8px; }
+
       /* Settings */
       .toggle { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
       .toggle + .toggle { border-top: 1px solid var(--bg); }
@@ -59,6 +90,32 @@
       .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
       .error { color: var(--danger); }
       footer { text-align: center; }
+      #vt { overflow-wrap: anywhere; }
+      #vt label { display: block; margin-top: 9px; font-weight: 600; }
+      #vt input[type=search], #vt input[type=password] { width: 100%; padding: 6px; }
+      #vt small { display: block; color: var(--muted); font-size: 12px; }
+      #vt-url-settings { margin:12px 0; padding:6px 10px 10px; border:1px solid var(--line); border-radius:8px; }
+      #vt-url-settings legend { font-weight:600; }
+      #vt-url-settings small { padding-left:23px; }
+      #vt-url-settings label { cursor:pointer; }
+      #vt-url-settings input { accent-color:var(--accent); }
+      #vt-always:checked { accent-color:var(--caution); }
+      #vt-selection { margin-top: 8px; }
+      #vt-selection [hidden] { display: none; }
+      #vt-methods { display: flex; gap: 3px; background: var(--bg); padding: 3px; border-radius: 7px; }
+      #vt-methods button { flex: 1; font-weight: 600; border-color: transparent; background: transparent; color: var(--muted); }
+      #vt-methods button[aria-pressed=true] { background: #fff; color: var(--accent); border-color: var(--line); }
+      #vt #vt-selection label { cursor: pointer; }
+      #vt-search { margin: 6px 0; }
+      #vt-clear { margin-top: 5px; font-size: 12px; }
+      #vt-types { max-height: 164px; overflow: auto; padding: 4px 6px; background: var(--bg); }
+      #vt-types label { display: inline-flex; align-items: center; margin: 3px 4px 3px 0; font-weight: 400;
+        padding: 2px 6px 2px 0; border-radius: 5px; background: white; border: 1px solid var(--line); }
+      #vt-types label:has(:checked) { background: #e8f2ff; border-color: #7cace4; color: #124780; }
+      #vt-types input { accent-color: var(--accent); }
+      #vt-types b { display: block; margin-top: 5px; }
+      #vt-selected { margin-top: 6px; color: #784500; }
+      #vt-status { font-weight: 500; margin-left: 4px; color: #405979; }
     </style>
   </head>
   <body>
@@ -67,35 +124,102 @@
       <h1>NTU Mail Scanner</h1>
     </header>
 
-    <section id="status" class="card"><span class="muted">讀取中…</span></section>
+    <main id="dashboard" tabindex="-1">
+      <section id="status" class="card"><span class="muted">讀取中…</span></section>
 
-    <section class="card">
-      <h2>設定</h2>
-      <label class="toggle">
-        <input type="checkbox" id="opt-list" />
-        <span>
-          <b>自動掃描收件匣列表</b>
-          <small>不用點開信件，就在每封信的主旨前顯示分數。每封信只讀前 256 KB。</small>
-        </span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" id="opt-open" />
-        <span>
-          <b>點開信件時顯示完整結果</b>
-          <small>在信件標頭下方顯示分數與所有理由。</small>
-        </span>
-      </label>
+      <section id="previews" class="card" hidden>
+        <h2>未讀信件 · 純文字預覽</h2>
+        <div id="preview-list"></div>
+      </section>
+
+      <section class="card">
+        <h2>設定</h2>
+        <label class="toggle">
+          <input type="checkbox" id="opt-list" />
+          <span>
+            <b>自動掃描未讀信件</b>
+            <small>只掃描本頁未讀信件。掃描與純文字預覽各讀取前 256 KB，不會開啟信件。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-open" />
+          <span>
+            <b>開啟信件時掃描</b>
+            <small>在預覽窗格與完整信件顯示分數。點擊防護需同時開啟連結掃描。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-links" />
+          <span>
+            <b>連結掃描</b>
+            <small>開啟可疑連結、下載或外部應用程式前先詢問，並封鎖不安全或未知的協定。右鍵選單、複製網址及網頁程式自行跳轉可能不受保護。</small>
+          </span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="opt-attachments" />
+          <span>
+            <b>附件掃描</b>
+            <small>本機比對檔名、宣告類型與檔頭，檢查 ZIP 目錄和 HTML 附件。只有另行授權才會上傳指定類型的附件。</small>
+          </span>
+        </label>
+      </section>
+
+      <details class="card">
+        <summary>手動檢查 .eml 檔</summary>
+        <div class="row"><input id="file" type="file" accept=".eml,message/rfc822" /></div>
+        <textarea id="raw" placeholder="或貼上原始信件（含標頭）"></textarea>
+        <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
+        <div id="result"></div>
+      </details>
+      <details id="vt" class="card">
+        <summary>VirusTotal <span id="vt-status"></span></summary>
+        <small>儲存後套用至未讀、開啟及手動檢查的信件。關閉連結或附件掃描也會停用對應查詢。公開 API 僅限符合服務條款的非商業用途。</small>
+        <label><input type="checkbox" id="vt-enabled"> 啟用 VirusTotal</label>
+        <label for="vt-key">API 金鑰</label>
+        <input id="vt-key" type="password" autocomplete="off" maxlength="64" placeholder="輸入個人 API 金鑰">
+        <small>金鑰只保存在這個瀏覽器的擴充功能儲存空間。此空間並非安全保險庫。</small>
+        <fieldset id="vt-url-settings">
+          <legend>網址查詢方式</legend>
+          <label><input type="radio" name="vt-url" id="vt-never" checked> 不查詢網址</label>
+          <label><input type="radio" name="vt-url" id="vt-ask"> 每封信逐一確認網域</label>
+          <small>同一封信的相同網域只問一次。可在純文字預覽或開信時選擇。</small>
+          <label><input type="radio" name="vt-url" id="vt-always"> 自動查詢所有符合條件的網址</label>
+          <small>每封信最多檢查前 20 個連結。查詢會傳送完整網址（不含 # 片段），可能包含個資、內網位址、重設密碼或登入用的驗證碼。</small>
+        </fieldset>
+        <label><input type="checkbox" id="vt-hashes"> 查詢附件雜湊</label>
+        <small>只傳送 SHA-256，可辨識檔案。查無報告時不會因此上傳檔案。</small>
+        <label><input type="checkbox" id="vt-uploads"> 允許自動上傳指定附件</label>
+        <small>勾選即同意優先傳送符合下列副檔名的完整檔案（最多 4 MiB）。VirusTotal 可能與第三方分享內容。若兩者都選取，優先上傳。無法上傳時，只對符合雜湊設定的附件查詢。</small>
+        <div id="vt-selection" hidden>
+          <div id="vt-methods" role="group" aria-label="選擇要編輯的附件規則">
+            <button id="vt-edit-hash" aria-controls="vt-picker"></button>
+            <button id="vt-edit-upload" aria-controls="vt-picker"></button>
+          </div>
+          <label id="vt-all-label"><input type="checkbox" id="vt-all"> 查詢所有附件的雜湊（含未知類型）</label>
+          <div id="vt-picker">
+            <input type="search" id="vt-search" aria-label="搜尋副檔名" placeholder="搜尋副檔名或類別">
+            <div id="vt-types"></div>
+            <small id="vt-empty" hidden>找不到符合的副檔名</small>
+            <button id="vt-clear">清除選取</button>
+          </div>
+          <div id="vt-selected" role="status"></div>
+        </div>
+        <div class="row"><button class="primary" id="vt-save">儲存授權</button><button id="vt-forget">停用並忘記金鑰</button></div>
+        <small>停用無法收回已傳送的資料。</small>
+        <div id="vt-feedback" role="status"></div>
+      </details>
+    </main>
+
+    <section id="reader" class="card" aria-labelledby="reader-subject" hidden>
+      <div class="row">
+        <button id="reader-back">← 返回列表</button>
+        <h2>純文字預覽</h2>
+      </div>
+      <h2 id="reader-subject"></h2>
+      <div id="reader-content" aria-live="polite"></div>
     </section>
 
-    <details class="card">
-      <summary>手動檢查 .eml 檔</summary>
-      <div class="row"><input id="file" type="file" accept=".eml,message/rfc822" /></div>
-      <textarea id="raw" placeholder="或貼上原始信件（含標頭）"></textarea>
-      <div class="row"><button id="scan">掃描</button><span id="error" class="error small"></span></div>
-      <div id="result"></div>
-    </details>
-
-    <footer class="muted small">所有分析都在本機進行，信件不會傳到外部。</footer>
+    <footer class="muted small" id="mode">讀取掃描設定中…</footer>
     <script type="module" src="./popup.ts"></script>
   </body>
 </html>

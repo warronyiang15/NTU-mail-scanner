@@ -1,0 +1,16 @@
+From: Student <student@example.test>
+To: Recipient <recipient@example.test>
+Subject: MIME incomplete
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="sample"
+
+--sample
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+View report: https://reports.example.test/report
+--sample
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<a href="https://other.test/review">View report</a>
