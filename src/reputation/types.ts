@@ -1,15 +1,20 @@
 export interface Report {
-  state: 'pending' | 'disabled' | 'excluded' | 'skipped' | 'failed' | 'missing' | 'stale' | 'flagged' | 'clear' | 'unknown';
+  state: 'ask' | 'pending' | 'disabled' | 'excluded' | 'skipped' | 'failed' | 'missing' | 'stale' | 'flagged' | 'clear' | 'unknown';
+  reason?: string;
+  assessed?: number;
   malicious?: number;
   suspicious?: number;
   total?: number;
   date?: number;
+  checkedAt?: number;
 }
 
 export type Mode = 'url' | 'hash' | 'upload';
 export type Source = 'list' | 'open' | 'manual';
 
 export interface Options {
+  urlMode?: 'ask' | 'always';
+  hashExtensions?: string[];
   enabled: boolean;
   urls: boolean;
   hashes: boolean;
@@ -24,6 +29,7 @@ export interface Policy extends Options {
 }
 
 export interface Item extends Report {
+  choiceKey?: string;
   index: number;
   label: string;
   mode: Mode;
@@ -35,6 +41,7 @@ export const PORT = 'reputation-v1';
 export const OFF: Options = { enabled: false, urls: false, hashes: false, uploads: false, extensions: [] };
 
 export interface RequestItem {
+  refresh?: boolean;
   index: number;
   kind: Mode;
   value: string;
@@ -45,6 +52,7 @@ export interface RequestItem {
 }
 
 export interface Scope {
+  fingerprint?: string;
   source: Source;
   id: string;
   revision: string;

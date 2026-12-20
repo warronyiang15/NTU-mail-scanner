@@ -39,7 +39,7 @@ export interface OpenMailScanner {
  * Starts disabled; call setEnabled(true) once the settings are loaded.
  */
 export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<typeof createNavigationGuard>): OpenMailScanner {
-  let stop: (() => void) | undefined;
+  let stop: ReturnType<typeof startReports> | undefined;
   let enabled = false;
   let policy = DEFAULT_POLICY;
   let generation = 0;
@@ -67,7 +67,9 @@ export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<ty
         stop = startReports(mail, policy, 'open', msg.id,
           () => enabled && current === generation && panel.isConnected && adapter.getOpenMessage()?.id === msg.id,
           (items, urls) => {
-            showReports(panel, items);
+            showReports(panel, items, event => {
+              if (event.isTrusted && enabled && current === generation && adapter.getOpenMessage()?.id === msg.id) stop?.refresh();
+            });
             navigation?.setFlagged(msg.id, urls);
           });
       }

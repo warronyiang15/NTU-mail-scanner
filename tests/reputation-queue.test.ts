@@ -25,7 +25,7 @@ function analysis(status?: 'queued' | 'in-progress' | 'completed') {
   } } });
 }
 
-function harness(stored: { quota?: unknown; uploads?: unknown } = {}) {
+function harness(stored: { quota?: unknown; uploads?: unknown; reports?: unknown } = {}) {
   const authorize = vi.fn(async (_job: Job): Promise<string | null> => 'key-sentinel');
   const invalidKey = vi.fn();
   const fetch = vi.fn<typeof globalThis.fetch>(async input => report('file', String(input).split('/').at(-1)!));
@@ -33,6 +33,8 @@ function harness(stored: { quota?: unknown; uploads?: unknown } = {}) {
     authorize, fetch, invalidKey,
     readQuota: async () => structuredClone(stored.quota),
     writeQuota: async state => { stored.quota = structuredClone(state); },
+    readReports: async () => structuredClone(stored.reports),
+    writeReports: async state => { stored.reports = structuredClone(state); },
     readUploads: async () => structuredClone(stored.uploads),
     writeUploads: async state => { stored.uploads = structuredClone(state); },
   });
@@ -50,7 +52,7 @@ describe('VirusTotal queue', () => {
     const { send, fetch, stored } = harness();
     fetch.mockResolvedValueOnce(report('url', hash(1)));
     const url = await send(job(0, { kind: 'url', value: URL }));
-    expect(url).toEqual({ state: 'clear', date: NOW / 1000, total: 3, malicious: 0, suspicious: 0 });
+    expect(url).toEqual({ state: 'clear', checkedAt: NOW / 1000, date: NOW / 1000, total: 3, assessed: 3, malicious: 0, suspicious: 0 });
     expect(await send(job(2))).toMatchObject({ state: 'clear' });
     expect(fetch.mock.calls).toMatchObject([
       [`${API}/urls/${Buffer.from(URL).toString('base64url')}`, { method: 'GET', body: undefined, credentials: 'omit',
@@ -61,12 +63,12 @@ describe('VirusTotal queue', () => {
     expect(JSON.stringify(stored)).not.toMatch(/sentinel|example\.com/);
   });
 
-  it('distinguishes a missing report, no opinion, stale detections and malformed responses', async () => {
+  it('distinguishes a missing report, undetected engines, stale detections and malformed responses', async () => {
     const { send, fetch } = harness();
     fetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
-    expect(await send(job(1))).toEqual({ state: 'missing' });
+    expect(await send(job(1))).toEqual({ state: 'missing', checkedAt: NOW / 1000 });
     fetch.mockResolvedValueOnce(report('file', hash(2), { harmless: 0, malicious: 0, suspicious: 0, undetected: 8 }));
-    expect(await send(job(2))).toMatchObject({ state: 'unknown', total: 8 });
+    expect(await send(job(2))).toMatchObject({ state: 'clear', total: 8, assessed: 8 });
     const body = await report('file', hash(3), { harmless: 3, malicious: 1, suspicious: 0, undetected: 2 }).json();
     body.data.attributes.last_analysis_date -= 8 * DAY / 1000;
     fetch.mockResolvedValueOnce(Response.json(body));
@@ -74,6 +76,52 @@ describe('VirusTotal queue', () => {
     fetch.mockResolvedValueOnce(report('file', hash(4), { harmless: -1, malicious: 0, suspicious: 0, undetected: 0 }));
     expect(await send(job(4))).toEqual({ state: 'failed' });
     expect(fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+  });
+
+  it('reuses URL, missing hash and upload reports on unread revisits across worker restarts', async () => {
+    const h = harness();
+    const url = job(1, { kind: 'url', value: URL });
+    const upload = job(2, { kind: 'upload', bytes: Uint8Array.of(1, 2, 3) });
+    h.fetch.mockResolvedValueOnce(report('url', hash(1)))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(analysis()).mockResolvedValueOnce(analysis('completed'));
+    const first = await h.send(url);
+    const missing = await h.send(job(3));
+    const pending = h.send(upload);
+    await vi.advanceTimersByTimeAsync(5000);
+    const result = await pending;
+    expect(result).toMatchObject({ state: 'flagged', checkedAt: NOW / 1000 + 5 });
+    expect(JSON.stringify(h.stored.reports)).not.toMatch(/sentinel|example|survey|page=|test\+abc/);
+    const stored = structuredClone(h.stored);
+    await vi.advanceTimersByTimeAsync(2 * DAY);
+    const resumed = harness(h.stored);
+    expect(await resumed.send(url)).toEqual(first);
+    expect(await resumed.send(job(3))).toEqual(missing);
+    expect(await resumed.send(upload)).toEqual(result);
+    expect(h.stored).toEqual(stored);
+    expect(resumed.fetch).not.toHaveBeenCalled();
+    resumed.queue.reset();
+    await vi.advanceTimersByTimeAsync(6 * DAY);
+    expect(await resumed.send(url)).toMatchObject({ state: 'stale' });
+    expect(await resumed.send(upload)).toMatchObject({ state: 'stale', malicious: 1 });
+    expect(resumed.fetch).not.toHaveBeenCalled();
+    resumed.fetch.mockResolvedValueOnce(analysis('completed'));
+    expect(await resumed.send({ ...upload, refresh: true, bytes: undefined })).toMatchObject({ state: 'flagged' });
+    expect(resumed.fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
+  });
+
+  it('keeps the last known warning across failed refreshes and rejects corrupted persisted reports', async () => {
+    const h = harness();
+    h.fetch.mockResolvedValueOnce(report('file', hash(1), { harmless: 0, malicious: 3, suspicious: 1, undetected: 0 }));
+    const warning = await h.send(job(1));
+    h.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(await h.send(job(1, { refresh: true }))).toMatchObject({ state: 'failed' });
+    const restarted = harness(h.stored);
+    expect(await restarted.send(job(1))).toEqual(warning);
+    expect(restarted.fetch).not.toHaveBeenCalled();
+    const invalid = harness({ reports: [['hash:' + hash(1), { ...warning, state: 'clear', total: -1 }]] });
+    expect(await invalid.send(job(1))).toMatchObject({ state: 'clear', total: 3 });
+    expect(invalid.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('rejects invalid JSON, mismatched reports and unsigned requests', async () => {
@@ -111,7 +159,7 @@ describe('VirusTotal queue', () => {
     expect(await send(request)).toEqual(await first);
     expect(authorize.mock.calls.filter(([candidate]) => candidate === request).length).toBeGreaterThanOrEqual(4);
     expect(stored.quota).toMatchObject({ requests: Array(3).fill(expect.any(Number)) });
-    expect(stored.uploads).toEqual([[request.value, NOW]]);
+    expect(stored.uploads).toEqual([[request.value, NOW, ANALYSIS]]);
   });
 
   it('bounds pending analysis polling and does not resubmit it after a worker restart', async () => {
@@ -122,12 +170,48 @@ describe('VirusTotal queue', () => {
     const outstanding = h.send(request);
     await clock();
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(await outstanding).toEqual({ state: 'unknown' });
+    expect(await outstanding).toEqual({ state: 'skipped', reason: 'processing' });
     expect(h.fetch).toHaveBeenCalledTimes(4);
     await vi.advanceTimersByTimeAsync(60_000);
     const restarted = harness(h.stored);
-    expect(await restarted.send(request)).toEqual({ state: 'skipped' });
-    expect(restarted.fetch).not.toHaveBeenCalled();
+    restarted.fetch.mockResolvedValueOnce(analysis('completed'));
+    expect(await restarted.send({ ...request, bytes: undefined, refresh: true })).toMatchObject({ state: 'flagged' });
+    expect(restarted.fetch.mock.calls).toMatchObject([
+      [`${API}/analyses/${encodeURIComponent(ANALYSIS)}`, { method: 'GET', body: undefined }],
+    ]);
+  });
+
+  it('allows all three analysis polls when two other lookups exhaust the first window', async () => {
+    const { send, fetch } = harness();
+    await send(job(1));
+    await send(job(2));
+    fetch.mockResolvedValueOnce(analysis()).mockResolvedValueOnce(analysis('queued'))
+      .mockResolvedValueOnce(analysis('in-progress')).mockResolvedValueOnce(analysis('completed'));
+    const result = send(job(3, { kind: 'upload', bytes: Uint8Array.of(1) }));
+    await vi.advanceTimersByTimeAsync(63_999);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await result).toMatchObject({ state: 'flagged' });
+    expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET', 'POST', 'GET', 'GET', 'GET']);
+  });
+
+  it('never uploads when refreshing an absent, expired or ambiguous analysis', async () => {
+    const { send, fetch } = harness({ uploads: [[hash(1), NOW - 30 * DAY, ANALYSIS], [hash(2), NOW]] });
+    const refresh = (id: number) => send(job(id, { kind: 'upload', refresh: true }));
+    expect(await refresh(1)).toEqual({ state: 'skipped', reason: 'expired' });
+    expect(await refresh(2)).toEqual({ state: 'skipped', reason: 'duplicate' });
+    expect(await refresh(3)).toEqual({ state: 'skipped', reason: 'expired' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('refreshes cached results and separates unsupported engines from completed assessments', async () => {
+    const { send, fetch } = harness();
+    const body = await report('file', hash(1)).json();
+    body.data.attributes.last_analysis_stats = { timeout: 1, 'type-unsupported': 3, failure: 2 };
+    fetch.mockResolvedValueOnce(Response.json(body));
+    expect(await send(job(1))).toMatchObject({ state: 'unknown', total: 6, assessed: 0 });
+    expect(await send(job(1, { refresh: true }))).toMatchObject({ state: 'clear', total: 3, assessed: 3 });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('charges lookups, uploads and polls against a minute window retained after restart', async () => {
@@ -154,16 +238,16 @@ describe('VirusTotal queue', () => {
   it('skips work that cannot fit inside the rolling daily quota or deadline', async () => {
     const quota = { requests: Array.from({ length: 500 }, (_, i) => NOW - (i + 1) * 150_000), pauseUntil: 0 };
     const { send, fetch } = harness({ quota });
-    expect(await send(job(1))).toEqual({ state: 'skipped' });
+    expect(await send(job(1))).toEqual({ state: 'skipped', reason: 'quota' });
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it('honors Retry-After across worker restart without retrying the refused request', async () => {
     const first = harness();
     first.fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '180' } }));
-    expect(await first.send(job(1))).toEqual({ state: 'skipped' });
+    expect(await first.send(job(1))).toEqual({ state: 'skipped', reason: 'quota' });
     const restarted = harness(first.stored);
-    expect(await restarted.send(job(2))).toEqual({ state: 'skipped' });
+    expect(await restarted.send(job(2))).toEqual({ state: 'skipped', reason: 'quota' });
     expect(restarted.fetch).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(180_000);
     expect(await restarted.send(job(3))).toMatchObject({ state: 'clear' });
@@ -192,9 +276,9 @@ describe('VirusTotal queue', () => {
     await clock();
     const after = send(job(2));
     await vi.advanceTimersByTimeAsync(12_000);
-    expect(await hung).toEqual({ state: 'failed' });
+    expect(await hung).toEqual({ state: 'failed', reason: 'timeout' });
     expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-    expect(await send(request)).toEqual({ state: 'skipped' });
+    expect(await send(request)).toEqual({ state: 'skipped', reason: 'duplicate' });
     expect(await after).toMatchObject({ state: 'clear' });
     expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'GET']);
   });
@@ -217,6 +301,9 @@ describe('VirusTotal queue', () => {
     expect(await send(job(1))).toEqual({ state: 'disabled' });
     expect(fetch).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(await send(job(1))).toMatchObject({ state: 'clear' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30 * DAY);
     expect(await send(job(1))).toMatchObject({ state: 'clear' });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -285,9 +372,9 @@ describe('VirusTotal queue', () => {
     fetch.mockImplementationOnce(() => new Promise(() => {}));
     const waiting = Array.from({ length: 24 }, (_, i) => send(job(i + 1)));
     await clock();
-    expect(await send(job(25))).toEqual({ state: 'skipped' });
+    expect(await send(job(25))).toEqual({ state: 'skipped', reason: 'capacity' });
     const priority = send(job(26, { priority: true }));
-    expect(await waiting[1]).toEqual({ state: 'skipped' });
+    expect(await waiting[1]).toEqual({ state: 'skipped', reason: 'capacity' });
     queue.reset();
     expect(await priority).toEqual({ state: 'disabled' });
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -299,7 +386,7 @@ describe('VirusTotal queue', () => {
     expect(await send(job(2, { kind: 'upload', bytes: new Uint8Array(MAX_FILE + 1) }))).toEqual({ state: 'excluded' });
     fetch.mockImplementationOnce(() => new Promise(() => {}));
     const large = Array.from({ length: 4 }, (_, i) => send(job(i + 3, { kind: 'upload', bytes: new Uint8Array(MAX_FILE) })));
-    expect(await send(job(7, { kind: 'upload', bytes: Uint8Array.of(3) }))).toEqual({ state: 'skipped' });
+    expect(await send(job(7, { kind: 'upload', bytes: Uint8Array.of(3) }))).toEqual({ state: 'skipped', reason: 'capacity' });
     queue.reset();
     expect(await Promise.all(large)).toEqual(Array(4).fill({ state: 'disabled' }));
     expect(fetch.mock.calls.length).toBeLessThanOrEqual(1);

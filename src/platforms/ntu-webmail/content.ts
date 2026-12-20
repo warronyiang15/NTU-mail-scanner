@@ -29,9 +29,11 @@ void loadSettings().then((settings) => {
 if (listScanner) {
   chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return;
-    if (msg && typeof msg === 'object' && 'type' in msg && msg.type === 'vt/preview' &&
+    if (msg && typeof msg === 'object' && 'type' in msg && (msg.type === 'vt/preview' || msg.type === 'vt/refresh') &&
         'id' in msg && typeof msg.id === 'string' && msg.id.length === 36) {
-      sendResponse(listScanner.reports(msg.id));
+      const reload = msg.type === 'vt/refresh';
+      if (reload && sender.url !== chrome.runtime.getURL('popup/popup.html')) return;
+      sendResponse(listScanner.reports(msg.id, reload));
       return;
     }
     if ((msg as { type?: unknown } | null)?.type === STATUS_REQUEST) {

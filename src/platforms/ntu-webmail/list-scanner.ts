@@ -26,7 +26,7 @@ interface EligibleRow {
 }
 
 interface ActiveRow extends EligibleRow {
-  stopReports?: () => void;
+  stopReports?: ReturnType<typeof startReports>;
   reports?: Item[];
   fingerprint?: Promise<string>;
   canShowReports?: boolean;
@@ -113,7 +113,7 @@ export interface ListScanner {
   setEnabled(on: boolean, policy?: ScanPolicy): void;
   status(): ListStatus | null;
   preview(id: string): Promise<PreviewResponse>;
-  reports(id: string): Item[];
+  reports(id: string, reload?: boolean): Item[];
 }
 
 /** Pre-scan the current top-frame list, with a shared two-request queue for scans and previews. */
@@ -204,7 +204,7 @@ export function createListScanner(): ListScanner | null {
             job.stopReports = startReports(mail, policy, 'list', job.mbox + '/' + job.uid, () => isCurrent(job), items => {
               if (entry.state.kind !== 'done') return;
               job.reports = items;
-              entry.state.vt = items.some(flagged) ? 'flagged' : items.some(i => i.state === 'pending') ? 'pending'
+              entry.state.vt = items.some(flagged) ? 'flagged' : items.some(i => i.state === 'ask') ? 'ask' : items.some(i => i.state === 'pending') ? 'pending'
                 : items.some(i => i.state === 'skipped' || i.state === 'failed') ? 'skipped' : undefined;
               renderBadge(job);
             });
@@ -309,10 +309,12 @@ export function createListScanner(): ListScanner | null {
       return summarizeList(entries, enabled, mailboxLabel(list), list.unreadUnknown);
     },
 
-    reports(id) {
+    reports(id, reload = false) {
       refresh();
       const job = [...active.values()].find(row => row.previewId === id);
-      return job?.canShowReports ? job.reports ?? [] : [];
+      if (!enabled || !job?.canShowReports || !job.reports) return [];
+      if (reload) job.stopReports?.refresh();
+      return job.reports;
     },
 
     async preview(id) {

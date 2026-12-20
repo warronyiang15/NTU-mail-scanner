@@ -4,7 +4,7 @@ import { PREVIEW_REQUEST, STATUS_REQUEST, type PreviewResponse } from '../src/pl
 type Listener = Parameters<typeof chrome.runtime.onMessage.addListener>[0];
 
 const { listScanner, createListScanner } = vi.hoisted(() => {
-  const listScanner = { status: vi.fn(() => null), preview: vi.fn(), setEnabled: vi.fn() };
+  const listScanner = { status: vi.fn(() => null), preview: vi.fn(), reports: vi.fn(), setEnabled: vi.fn() };
   return { listScanner, createListScanner: vi.fn((): typeof listScanner | null => listScanner) };
 });
 vi.mock('../src/platforms/ntu-webmail/list-scanner', () => ({ createListScanner }));
@@ -20,7 +20,7 @@ const sender = { id: 'own-extension' };
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  vi.stubGlobal('chrome', { runtime: { id: sender.id, onMessage: { addListener } } });
+  vi.stubGlobal('chrome', { runtime: { id: sender.id, getURL: (path: string) => 'chrome-extension://own-extension/' + path, onMessage: { addListener } } });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -83,4 +83,17 @@ it('does not register the receiver when the content script has no top-frame list
   createListScanner.mockReturnValueOnce(null);
   await import('../src/platforms/ntu-webmail/content');
   expect(addListener).not.toHaveBeenCalled();
+});
+
+it('only allows the extension popup to restart the selected report', async () => {
+  const listener = await start();
+  const respond = vi.fn();
+  const id = 'abcd1234-1234-1234-1234-123456789abc';
+  const message = { type: 'vt/refresh', id };
+  listener(message, { ...sender, url: 'https://wmail1.cc.ntu.edu.tw/rc/' }, respond);
+  expect(listScanner.reports).not.toHaveBeenCalled();
+  listener(message, { ...sender, url: chrome.runtime.getURL('popup/popup.html') }, respond);
+  expect(listScanner.reports).toHaveBeenCalledExactlyOnceWith(id, true);
+  listener({ type: 'vt/preview', id }, sender, respond);
+  expect(listScanner.reports).toHaveBeenLastCalledWith(id, false);
 });

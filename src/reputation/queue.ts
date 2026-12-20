@@ -1,4 +1,4 @@
-import { HASH, MAX_FILE } from './policy';
+import { HASH, MAX_FILE, sha256 } from './policy';
 import type { Mode, Report } from './types';
 
 const API = 'https://www.virustotal.com/api/v3';
@@ -8,11 +8,14 @@ const MAX_JOBS = 24;
 const MAX_CALLERS = 64;
 const MAX_UPLOAD_MEMORY = 4 * MAX_FILE;
 const JOB_TIMEOUT = 70_000;
+const MAX_QUOTA_WAIT = 2 * MINUTE;
 const REQUEST_TIMEOUT = 12_000;
 const RESERVATION_WINDOW = 4_000;
 const POLL_DELAYS = [5_000, 10_000, 15_000];
-const CACHE_TTL = 5 * MINUTE;
-const CACHE_LIMIT = 128;
+const CLOCK_SKEW = 5 * MINUTE;
+const RETENTION = 30 * DAY;
+const UPLOAD_LIMIT = 3000;
+const CACHE_LIMIT = 2048;
 const STALE_AFTER = 7 * DAY;
 const MAX_PER_DAY = 500;
 
@@ -20,6 +23,7 @@ export interface Job {
   kind: Mode;
   value: string;
   bytes?: Uint8Array;
+  refresh?: boolean;
   priority: boolean;
   valid: () => boolean;
 }
@@ -28,6 +32,8 @@ interface QueueOptions {
   authorize: (job: Job) => Promise<string | null>;
   readQuota: () => Promise<unknown>;
   writeQuota: (value: unknown) => Promise<void>;
+  readReports?: () => Promise<unknown>;
+  writeReports?: (value: unknown) => Promise<void>;
   readUploads?: () => Promise<unknown>;
   writeUploads?: (value: unknown) => Promise<void>;
   invalidKey: (job: Job) => void;
@@ -46,6 +52,7 @@ interface Entry {
   callers: Set<Caller>;
   controller: AbortController;
   deadline: number;
+  maxDeadline: number;
   readyAt: number;
   analysis?: string;
   polls: number;
@@ -72,13 +79,24 @@ function readQuota(value: unknown): Quota {
   return { requests: q.requests.slice().sort((a, b) => a - b), pauseUntil: q.pauseUntil };
 }
 
-function readUploads(value: unknown): Map<string, number> {
+interface Upload {
+  at: number;
+  analysis?: string;
+}
+
+const analysisId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[A-Za-z0-9+/_-]{1,240}={0,2}$/.test(id);
+
+function readUploads(value: unknown): Map<string, Upload> {
   if (value === undefined) return new Map();
-  if (!Array.isArray(value) || value.length > MAX_PER_DAY ||
-      !value.every(row => Array.isArray(row) && row.length === 2 && digest(row[0]) && timestamp(row[1]))) {
-    throw new Error('Invalid upload state');
+  if (!Array.isArray(value) || value.length > UPLOAD_LIMIT) throw new Error('Invalid upload state');
+  const uploads = new Map<string, Upload>();
+  for (const row of value) {
+    if (!Array.isArray(row) || !digest(row[0]) || !timestamp(row[1]) ||
+        !(row.length === 2 || (row.length === 3 && analysisId(row[2])))) throw new Error('Invalid upload state');
+    uploads.set(row[0], { at: row[1], analysis: row[2] });
   }
-  return new Map(value);
+  return uploads;
 }
 
 function nextQuotaTime(quota: Quota, now: number): number {
@@ -108,7 +126,8 @@ function urlId(value: string): string {
 }
 
 function age(report: Report, now: number): Report {
-  return report.date !== undefined && now - report.date * 1000 > STALE_AFTER
+  const date = report.date ?? report.checkedAt;
+  return date !== undefined && now - date * 1000 > STALE_AFTER
     ? { ...report, state: 'stale' } : { ...report };
 }
 
@@ -116,24 +135,50 @@ const CATEGORIES = new Set(['harmless', 'malicious', 'suspicious', 'undetected',
 
 function parseReport(stats: unknown, date: unknown, now: number): Report {
   const counts = object(stats);
-  if (!counts || !timestamp(date) || date === 0 || date * 1000 > now + CACHE_TTL) return { state: 'failed' };
+  if (!counts || !timestamp(date) || date === 0 || date * 1000 > now + CLOCK_SKEW) return { state: 'failed' };
   let total = 0;
   for (const [category, count] of Object.entries(counts)) {
     if (!CATEGORIES.has(category) || !timestamp(count) || count > 1000) return { state: 'failed' };
     total += count;
   }
-  const { malicious = 0, suspicious = 0, harmless = 0 } = counts as Record<string, number>;
-  const state = malicious || suspicious ? 'flagged' : harmless ? 'clear' : 'unknown';
-  return age({ state, malicious, suspicious, total, date }, now);
+  const { malicious = 0, suspicious = 0, harmless = 0, undetected = 0 } = counts as Record<string, number>;
+  const assessed = harmless + undetected + malicious + suspicious;
+  const state = malicious || suspicious ? 'flagged' : assessed ? 'clear' : 'unknown';
+  return age({ state, malicious, suspicious, total, assessed, date }, now);
 }
+
+function storedReports(raw: unknown, now: number): Map<string, Report> {
+  const cache = new Map<string, Report>();
+  if (!Array.isArray(raw) || raw.length > CACHE_LIMIT) return cache;
+  for (const row of raw) {
+    if (!Array.isArray(row) || typeof row[0] !== 'string' || !/^(?:upload|hash|url):[a-f0-9]{64}$/.test(row[0])) continue;
+    const report = object(row[1]);
+    if (!report) continue;
+    const { checkedAt, date, malicious, suspicious, total, assessed } = report;
+    if (!timestamp(checkedAt) || checkedAt * 1000 > now + CLOCK_SKEW || checkedAt * 1000 <= now - RETENTION) continue;
+    if (report.state === 'missing') {
+      cache.set(row[0], { checkedAt, state: 'missing' });
+      continue;
+    }
+    if (!timestamp(date) || !date || date * 1000 > now + CLOCK_SKEW ||
+        !timestamp(malicious) || !timestamp(suspicious) || !timestamp(assessed) || !timestamp(total) ||
+        malicious + suspicious > assessed || assessed > total || total > 1000 * CATEGORIES.size) continue;
+    const state = malicious || suspicious ? 'flagged' : assessed ? 'clear' : 'unknown';
+    cache.set(row[0], { state, date, checkedAt, malicious, suspicious, assessed, total });
+  }
+  return cache;
+}
+
+class RequestTimeout extends Error {}
 
 export class ReputationQueue {
   private readonly entries = new Map<string, Entry>();
-  private readonly cache = new Map<string, { report: Report; expires: number }>();
+  private cache = new Map<string, Report>();
+  private loaded?: Promise<void>;
   private readonly now: () => number;
   private readonly fetch: typeof fetch;
   private quota?: Quota;
-  private uploads?: Map<string, number>;
+  private uploads?: Map<string, Upload>;
   private running?: Entry;
   private timer?: ReturnType<typeof setTimeout>;
   private pumping = false;
@@ -153,15 +198,23 @@ export class ReputationQueue {
     if (job.kind === 'url' ? job.value.length > 4096 || !/^https?:\/\//.test(job.value) : !digest(job.value)) {
       return { state: 'excluded' };
     }
-    if (job.kind === 'upload' && (!size || size > MAX_FILE)) return { state: 'excluded' };
-    if (this.callers >= MAX_CALLERS || this.uploadBytes + size > MAX_UPLOAD_MEMORY) return { state: 'skipped' };
+    if (job.kind === 'upload' && ((!job.refresh && !size) || size > MAX_FILE)) return { state: 'excluded' };
+    if (this.callers >= MAX_CALLERS || this.uploadBytes + size > MAX_UPLOAD_MEMORY) return { state: 'skipped', reason: 'capacity' };
     this.callers++;
     this.uploadBytes += size;
     const generation = this.generation;
     try {
       if (!await this.options.authorize(job) || this.keyFailed || generation !== this.generation ||
           signal.aborted || !job.valid()) return { state: 'disabled' };
-      return await this.enqueue(job, signal);
+      const key = job.kind === 'url' ? 'url:' + await sha256(new TextEncoder().encode(job.value)) : job.kind + ':' + job.value;
+      if (this.options.readReports && generation === this.generation) {
+        this.loaded ??= this.options.readReports().then(raw => {
+          if (generation === this.generation) this.cache = storedReports(raw, this.now());
+        });
+        await this.loaded;
+      }
+      if (generation !== this.generation || this.keyFailed || signal.aborted || !job.valid()) return { state: 'disabled' };
+      return await this.enqueue(job, signal, key);
     } catch {
       return { state: 'failed' };
     } finally {
@@ -170,28 +223,36 @@ export class ReputationQueue {
     }
   }
 
+  forgetUploads(): void {
+    this.uploads = new Map();
+    this.cache.clear();
+    this.loaded = undefined;
+  }
+
   reset(): void {
     this.generation++;
     this.keyFailed = false;
     this.cache.clear();
+    this.loaded = undefined;
     this.cancelEntries();
   }
 
-  private enqueue(job: Job, signal: AbortSignal): Promise<Report> {
+  private enqueue(job: Job, signal: AbortSignal, key: string): Promise<Report> {
     const now = this.now();
-    const key = `${job.kind}:${job.value}`;
     const cached = this.cache.get(key);
-    if (cached && now < cached.expires) return Promise.resolve(age(cached.report, now));
-    if (cached) this.cache.delete(key);
+    if (!job.refresh && cached?.checkedAt !== undefined && cached.checkedAt * 1000 > now - RETENTION) {
+      return Promise.resolve(age(cached, now));
+    }
     let entry = this.entries.get(key);
     if (!entry) {
       if (this.entries.size >= MAX_JOBS) {
         const lower = job.priority && [...this.entries.values()].find(candidate =>
           candidate !== this.running && !candidate.analysis && !priority(candidate));
-        if (!lower) return Promise.resolve({ state: 'skipped' });
-        this.finish(lower, { state: 'skipped' });
+        if (!lower) return Promise.resolve({ state: 'skipped', reason: 'capacity' });
+        this.finish(lower, { state: 'skipped', reason: 'capacity' });
       }
-      entry = { key, callers: new Set(), controller: new AbortController(), deadline: now + JOB_TIMEOUT, readyAt: now, polls: 0 };
+      entry = { key, callers: new Set(), controller: new AbortController(), deadline: now + JOB_TIMEOUT,
+        maxDeadline: now + JOB_TIMEOUT + MAX_QUOTA_WAIT, readyAt: now, polls: 0 };
       this.entries.set(key, entry);
     }
     const watched = entry;
@@ -255,8 +316,15 @@ export class ReputationQueue {
             continue;
           }
           const start = Math.max(entry.readyAt, allowedAt);
-          if (Math.max(start, now) >= entry.deadline) this.finish(entry, { state: 'skipped' });
-          else if (start <= now) ready.push(entry);
+          // Preserve poll time when a rolling minute window delays upload work.
+          if (entry.key.startsWith('upload:') && allowedAt > Math.max(now, entry.readyAt) && allowedAt - now <= MINUTE + RESERVATION_WINDOW) {
+            const wait = allowedAt - Math.max(now, entry.readyAt);
+            entry.deadline = Math.min(entry.maxDeadline, entry.deadline + wait);
+            entry.readyAt = allowedAt;
+          }
+          if (Math.max(start, now) >= entry.deadline) {
+            this.finish(entry, { state: 'skipped', reason: allowedAt >= entry.deadline ? 'quota' : 'timeout' });
+          } else if (start <= now) ready.push(entry);
           else wakeAt = Math.min(wakeAt, start);
         }
         const entry = ready.find(priority) ?? ready[0];
@@ -269,11 +337,11 @@ export class ReputationQueue {
           const result = await this.dispatch(entry, this.quota);
           if (result && !entry.controller.signal.aborted && this.entries.get(entry.key) === entry) {
             if (['clear', 'flagged', 'missing', 'stale', 'unknown'].includes(result.state) &&
-                [...entry.callers].some(live)) this.remember(entry.key, result);
+                [...entry.callers].some(live)) await this.remember(entry.key, result);
             this.finish(entry, result);
           }
-        } catch {
-          this.finish(entry, { state: 'failed' });
+        } catch (error) {
+          this.finish(entry, error instanceof RequestTimeout ? { state: 'failed', reason: 'timeout' } : { state: 'failed' });
         } finally {
           this.running = undefined;
         }
@@ -285,18 +353,27 @@ export class ReputationQueue {
     }
   }
 
-  private remember(key: string, report: Report): void {
+  private async remember(key: string, report: Report): Promise<void> {
+    const now = this.now();
+    report.checkedAt = Math.floor(now / 1000);
+    for (const [id, prior] of this.cache) {
+      if (prior.checkedAt === undefined || prior.checkedAt * 1000 <= now - RETENTION) this.cache.delete(id);
+    }
     this.cache.delete(key);
-    this.cache.set(key, { report, expires: this.now() + CACHE_TTL });
+    this.cache.set(key, report);
     if (this.cache.size > CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value!);
+    await this.options.writeReports?.([...this.cache]).catch(() => {});
   }
 
   private async dispatch(entry: Entry, quota: Quota): Promise<Report | undefined> {
     const first = [...entry.callers].find(live);
     if (!first || entry.controller.signal.aborted) return { state: 'disabled' };
     const { kind, value } = first.job;
+    if (kind === 'upload' && !entry.analysis) {
+      const blocked = await this.prepareUpload(entry, first.job);
+      if (blocked) return blocked;
+    }
     const uploading = kind === 'upload' && !entry.analysis;
-    if (uploading && !await this.reserveUpload(value, entry.controller.signal)) return { state: 'skipped' };
     if (entry.controller.signal.aborted) return { state: 'disabled' };
 
     // Reserve durably before dispatch so a worker restart cannot reset the window.
@@ -306,6 +383,7 @@ export class ReputationQueue {
     for (const caller of entry.callers) {
       if (entry.controller.signal.aborted) return { state: 'disabled' };
       if (!live(caller)) continue;
+      if (uploading && (caller.job.refresh || !caller.job.bytes)) continue;
       const key = await this.options.authorize(caller.job);
       if (!key || !live(caller)) {
         caller.finish({ state: 'disabled' });
@@ -321,7 +399,7 @@ export class ReputationQueue {
         body.set('file', new Blob([new Uint8Array(caller.job.bytes!)]), 'attachment.bin');
       }
       const now = this.now();
-      if (now >= entry.deadline || now > until) return { state: 'skipped' };
+      if (now >= entry.deadline || now > until) return { state: 'skipped', reason: 'timeout' };
       const { status, payload, retryAfter } = await this.request(entry, path, method, key, body);
       if (entry.controller.signal.aborted) return { state: 'disabled' };
       if (status === 401 || status === 403) {
@@ -335,24 +413,49 @@ export class ReputationQueue {
       if (status === 429) {
         quota.pauseUntil = Math.max(quota.pauseUntil, retryTime(retryAfter, this.now()));
         await this.options.writeQuota({ ...quota, requests: [...quota.requests] });
-        return { state: 'skipped' };
+        return { state: 'skipped', reason: 'quota' };
       }
+      if (status === 404 && entry.analysis) return { state: 'skipped', reason: 'expired' };
       if (status === 404 && kind !== 'upload') return { state: 'missing' };
       if (status < 200 || status >= 300) return { state: 'failed' };
-      return this.process(entry, kind, value, payload);
+      const report = this.process(entry, kind, value, payload);
+      if (uploading && entry.analysis) {
+        const record = this.uploads?.get(value);
+        if (record) {
+          record.analysis = entry.analysis;
+          await this.persistUploads();
+        }
+      }
+      return report;
     }
     return { state: 'disabled' };
   }
 
-  private async reserveUpload(value: string, signal: AbortSignal): Promise<boolean> {
-    this.uploads ??= readUploads(await this.options.readUploads?.());
-    const cutoff = this.now() - DAY;
-    for (const [key, time] of this.uploads) if (time <= cutoff) this.uploads.delete(key);
-    if (signal.aborted || this.uploads.has(value) || this.uploads.size >= MAX_PER_DAY) return false;
+  private async persistUploads() {
+    const rows = Array.from(this.uploads!, ([hash, { at, analysis }]) =>
+      analysis ? [hash, at, analysis] : [hash, at]);
+    await this.options.writeUploads?.(rows);
+  }
+
+  private async prepareUpload(entry: Entry, { value, refresh }: Job): Promise<Report | undefined> {
+    if (!this.uploads) {
+      const stored = await this.options.readUploads?.();
+      if (entry.controller.signal.aborted) return { state: 'disabled' };
+      this.uploads ??= readUploads(stored);
+    }
+    const cutoff = this.now() - RETENTION;
+    for (const [key, record] of this.uploads) if (record.at <= cutoff) this.uploads.delete(key);
+    const prior = this.uploads.get(value);
+    if (prior?.analysis) {
+      entry.analysis = prior.analysis;
+      return;
+    }
+    if (prior) return { state: 'skipped', reason: 'duplicate' };
+    if (refresh) return { state: 'skipped', reason: 'expired' };
+    if (this.uploads.size >= UPLOAD_LIMIT) return { state: 'skipped', reason: 'capacity' };
     // Record the attempt before sending. Ambiguous failures never trigger a new POST.
-    this.uploads.set(value, this.now());
-    await this.options.writeUploads?.([...this.uploads]);
-    return true;
+    this.uploads.set(value, { at: this.now() });
+    await this.persistUploads();
   }
 
   private async request(entry: Entry, path: string, method: string, key: string, body?: FormData) {
@@ -360,7 +463,8 @@ export class ReputationQueue {
     const signal = entry.controller.signal;
     const cancel = () => controller.abort();
     signal.addEventListener('abort', cancel, { once: true });
-    const timer = setTimeout(cancel, Math.min(REQUEST_TIMEOUT, entry.deadline - this.now()));
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; cancel(); }, Math.min(REQUEST_TIMEOUT, entry.deadline - this.now()));
     const canceled = new Promise<never>((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(new Error('Request canceled')), { once: true });
     });
@@ -377,6 +481,9 @@ export class ReputationQueue {
         const payload: unknown = response.ok ? await response.json() : undefined;
         return { status: response.status, payload, retryAfter };
       })()]);
+    } catch (error) {
+      if (timedOut) throw new RequestTimeout();
+      throw error;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
@@ -391,7 +498,7 @@ export class ReputationQueue {
       if (kind === 'url' ? !digest(data.id) || attrs.url !== value : data.id !== value) return { state: 'failed' };
       return parseReport(attrs.last_analysis_stats, attrs.last_analysis_date, this.now());
     }
-    if (data?.type !== 'analysis' || typeof data.id !== 'string' || !/^[A-Za-z0-9+/_-]{1,240}={0,2}$/.test(data.id)) {
+    if (data?.type !== 'analysis' || !analysisId(data.id)) {
       return { state: 'failed' };
     }
     if (entry.analysis) {
@@ -403,7 +510,7 @@ export class ReputationQueue {
     }
     entry.analysis = data.id;
     const delay = POLL_DELAYS[entry.polls++];
-    if (delay === undefined) return { state: 'unknown' };
+    if (delay === undefined) return { state: 'skipped', reason: 'processing' };
     entry.readyAt = this.now() + delay;
   }
 }

@@ -1,6 +1,6 @@
 import { withDefaults, type Settings } from '../platforms/settings';
 import { parseMessageLocation } from '../platforms/ntu-webmail/roundcube';
-import { fileMode, HASH, MAX_FILE, MAX_FILES, MAX_LINKS, publicUrl, sha256, uploadName, validOptions } from './policy';
+import { fileMode, HASH, hashName, MAX_FILE, MAX_FILES, MAX_LINKS, urlDecision, sanitizeOptions, sha256, uploadName, validOptions } from './policy';
 import { ReputationQueue, type Job } from './queue';
 import { OFF, ORIGIN, PORT, type Options, type RequestItem, type Scope } from './types';
 
@@ -22,10 +22,6 @@ function trusted(sender: chrome.runtime.MessageSender) {
     (sender.tab?.id !== undefined && sender.url?.startsWith(mail)));
 }
 
-function sanitize({ enabled, urls, hashes, uploads, extensions }: Options) {
-  return { enabled, urls, hashes, uploads, extensions };
-}
-
 async function current() {
   const secure = await restricted;
   const saved = await store.get(secure ? ['settings', 'vt', 'vtKey', 'vtInvalid', 'vtRevision', 'vtKeyId'] : ['settings']);
@@ -34,17 +30,25 @@ async function current() {
   const setup = !key ? 'key' : saved.vtInvalid === saved.vtKeyId ? 'invalid' : !await access() ? 'permission' : 'configured';
   const valid = typeof saved.vtRevision === 'string' && /^[a-f0-9-]{36}$/.test(saved.vtRevision) &&
     validOptions(saved.vt) && localSwitchesValid(saved.settings);
-  const options = valid ? sanitize(saved.vt as Options) : OFF;
+  const options = valid ? sanitizeOptions(saved.vt as Options) : OFF;
   const revision = [valid ? saved.vtRevision : 'off', ...Object.values(settings), setup].join(':');
   settings.vt = { ...options, revision, ready: options.enabled && setup === 'configured', setup };
   return { settings, key, keyId: saved.vtKeyId };
+}
+
+async function clearRecords() {
+  queue.reset();
+  queue.forgetUploads();
+  const keys = await store.getKeys();
+  await store.remove(['vtUploads', 'vtReports', ...keys.filter(key => key.startsWith('vtChoice:'))]);
+  await chrome.storage.session.remove('vtUploads');
 }
 
 async function configure(msg: { options: Options; key?: string; forget?: boolean }) {
   if (!await restricted) return false;
   if (msg.forget === true) {
     await store.remove(['vt', 'vtKey', 'vtInvalid', 'vtRevision', 'vtKeyId']);
-    await chrome.storage.session.remove('vtUploads');
+    await clearRecords();
     await chrome.permissions.remove({ origins: [ORIGIN] });
     return true;
   }
@@ -52,7 +56,10 @@ async function configure(msg: { options: Options; key?: string; forget?: boolean
   const { key, settings } = await current();
   if (msg.key && (typeof msg.key !== 'string' || !keyPattern.test(msg.key))) return false;
   if (msg.options.enabled && (!await access() || (!msg.key && (!key || settings.vt?.setup === 'invalid')))) return false;
-  await store.set({ vt: sanitize(msg.options), vtRevision: crypto.randomUUID(),
+  if (msg.key && key && msg.key !== key) {
+    await clearRecords();
+  }
+  await store.set({ vt: sanitizeOptions(msg.options), vtRevision: crypto.randomUUID(),
     ...(msg.key ? { vtKey: msg.key, vtKeyId: crypto.randomUUID(), vtInvalid: false } : {}) });
   return true;
 }
@@ -79,11 +86,14 @@ function permitted({ scope, sender, item }: Context, settings: Settings) {
   if (!vt?.ready || !matches(sender, scope) || scope.revision !== vt.revision ||
       (scope.source === 'list' && !settings.listScan) || (scope.source === 'open' && !settings.openScan)) return false;
   if (!item || !Number.isInteger(item.index) || item.index < 0 || typeof item.value !== 'string') return false;
+  if (item.refresh !== undefined && (item.refresh !== true || item.data !== undefined)) return false;
   if (item.kind === 'url') return scope.complete && settings.linkScan && vt.urls && item.index < MAX_LINKS &&
-    item.value.length <= 4096 && publicUrl(item.value) === item.value;
+    item.value.length <= 4096 && urlDecision(item.value).value === item.value;
   if (!settings.attachmentScan || !scope.complete || item.index >= MAX_FILES || !HASH.test(item.value) ||
       !Number.isInteger(item.size) || !item.size || item.size < 1 || item.size > MAX_FILE) return false;
-  if (item.kind === 'hash') return vt.hashes && item.data === undefined;
+  if (item.kind === 'hash') return vt.hashes && item.data === undefined &&
+    (vt.hashExtensions === undefined || (typeof item.filename === 'string' && item.filename.length <= 16384 &&
+      hashName(item.filename, vt)));
   return item.kind === 'upload' && typeof item.filename === 'string' && item.filename.length <= 16384 &&
     typeof item.mimeType === 'string' && item.mimeType.length <= 1024 && uploadName(item.filename, vt);
 }
@@ -103,28 +113,60 @@ const queue = new ReputationQueue({
   },
   readQuota: async () => (await store.get('vtQuota')).vtQuota,
   writeQuota: value => store.set({ vtQuota: value }),
-  readUploads: async () => (await chrome.storage.session.get('vtUploads')).vtUploads,
-  writeUploads: value => chrome.storage.session.set({ vtUploads: value }),
+  readReports: async () => (await store.get('vtReports')).vtReports,
+  writeReports: value => store.set({ vtReports: value }),
+  readUploads: async () => {
+    const saved = (await store.get('vtUploads')).vtUploads;
+    if (saved !== undefined) return saved;
+    const legacy = (await chrome.storage.session.get('vtUploads')).vtUploads;
+    if (legacy !== undefined) await store.set({ vtUploads: legacy });
+    return legacy;
+  },
+  writeUploads: value => store.set({ vtUploads: value }),
   invalidKey: job => {
     const keyId = contexts.get(job)?.keyId;
     if (keyId) void store.set({ vtInvalid: keyId });
   },
 });
 
+let choiceWrite = Promise.resolve();
+
+async function decide(key: string, allow: boolean) {
+  const { settings } = await current();
+  if (!settings.linkScan || !settings.vt?.ready || !settings.vt.urls || settings.vt.urlMode !== 'ask') return false;
+  const name = 'vtChoice:' + key;
+  if (typeof (await store.get(name))[name] !== 'boolean') await store.set({ [name]: allow });
+  const notice = { type: 'vt/decided', key };
+  void chrome.runtime.sendMessage(notice).catch(() => {});
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.map(tab => tab.id === undefined ? undefined : chrome.tabs.sendMessage(tab.id, notice).catch(() => {})));
+  return true;
+}
+
 async function submit(context: Context, signal: AbortSignal) {
   const { scope, item } = context;
   const { settings } = await current();
   if (signal.aborted || !permitted(context, settings)) return { state: 'excluded' };
+  if (item.kind === 'url' && settings.vt?.urlMode !== 'always') {
+    if (!scope.fingerprint || !HASH.test(scope.fingerprint)) return { state: 'excluded' };
+    const key = await sha256(new TextEncoder().encode(JSON.stringify([
+      scope.source === 'manual' ? 'manual' : scope.id, scope.fingerprint, new URL(item.value).hostname,
+    ])));
+    const name = 'vtChoice:' + key;
+    const choice = (await store.get(name))[name];
+    if (choice === false) return { state: 'excluded', reason: '已選擇略過此信中的網域' };
+    if (choice !== true) return { state: 'ask', choiceKey: key };
+  }
   let bytes: Uint8Array | undefined;
-  if (item.kind === 'upload') {
-    if (interrupted.has(identity(context))) return { state: 'skipped' };
+  if (item.kind === 'upload' && !item.refresh) {
+    if (interrupted.has(identity(context))) return { state: 'skipped', reason: '設定已變更，未自動上傳' };
     if (typeof item.data !== 'string' || item.data.length !== Math.ceil(item.size! / 3) * 4) return { state: 'excluded' };
     bytes = Uint8Array.from(atob(item.data), c => c.charCodeAt(0));
     delete item.data;
     const file = { content: bytes, size: item.size!, filename: item.filename!, mimeType: item.mimeType! };
     if (fileMode(file, settings, scope.complete) !== 'upload' || await sha256(bytes) !== item.value) return { state: 'excluded' };
   }
-  const job: Job = { kind: item.kind, value: item.value, bytes, priority: scope.source !== 'list', valid: () => !signal.aborted };
+  const job: Job = { kind: item.kind, value: item.value, bytes, refresh: item.refresh, priority: !!item.refresh || scope.source !== 'list', valid: () => !signal.aborted };
   contexts.set(job, context);
   if (item.kind === 'hash') pendingHashes.add(context);
   try {
@@ -138,7 +180,9 @@ chrome.runtime.onConnect.addListener(port => {
   const sender = port.sender;
   if (port.name !== PORT || !sender || !trusted(sender)) return port.disconnect();
   const controller = new AbortController();
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
+  const awaiting = new Set<string>();
+  const pending = new Set<string>();
   const checks = new Map<string, (ok: boolean) => void>();
   let identity: string | undefined;
   port.onDisconnect.addListener(() => {
@@ -158,13 +202,19 @@ chrome.runtime.onConnect.addListener(port => {
     if (msg?.check) return checks.get(msg.check)?.(true);
     const scope: Scope = msg?.scope;
     const item: RequestItem = msg?.item;
-    if (!matches(sender, scope) || !item || seen.size >= MAX_LINKS + MAX_FILES) return port.disconnect();
+    if (!matches(sender, scope) || !item) return port.disconnect();
     const tag = JSON.stringify(scope);
     identity ??= tag;
     const slot = (item.kind === 'url' ? 'u' : 'f') + item.index;
-    if (identity !== tag || seen.has(slot)) return port.disconnect();
-    seen.add(slot);
+    const prior = seen.get(slot);
+    if (identity !== tag || pending.has(slot) || (prior !== undefined && ((!item.refresh && !awaiting.has(slot)) || prior !== item.value)) ||
+        (prior === undefined && seen.size >= MAX_LINKS + MAX_FILES)) return port.disconnect();
+    seen.set(slot, item.value);
+    awaiting.delete(slot);
+    pending.add(slot);
     void submit({ scope, item, sender, alive }, controller.signal).catch(() => ({ state: 'failed' })).then(report => {
+      pending.delete(slot);
+      if (report.state === 'ask') awaiting.add(slot);
       if (!controller.signal.aborted) port.postMessage({ slot, report });
     });
   });
@@ -172,6 +222,12 @@ chrome.runtime.onConnect.addListener(port => {
 
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!trusted(sender)) return;
+  if (msg?.type === 'vt/decide' && typeof msg.key === 'string' && HASH.test(msg.key) && typeof msg.allow === 'boolean') {
+    const next = choiceWrite.then(() => decide(msg.key, msg.allow));
+    choiceWrite = next.then(() => {}, () => {});
+    void next.then(respond, () => respond(false));
+    return true;
+  }
   if (msg?.type === 'settings/read') {
     void current().then(({ settings }) => respond({ settings }), () => respond({ settings: withDefaults(null) }));
     return true;

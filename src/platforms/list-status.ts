@@ -34,7 +34,7 @@ export interface ListStatus {
   /** Highest-scoring mails at "caution" or above, at most 5 */
   top: Array<{ subject: string; score: number; level: Level }>;
   previews: Array<{ id: string; subject: string; level: Level; partial: boolean; privacy?: 'remote' | 'pixel' | 'link';
-    vt?: 'pending' | 'flagged' | 'skipped' }>;
+    vt?: 'ask' | 'pending' | 'flagged' | 'skipped' }>;
 }
 
 /** Summarize the entries of the mails on screen (undefined = not scanned yet). */

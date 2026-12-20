@@ -3,11 +3,11 @@ import { DEFAULT_CONFIG, DEFAULT_POLICY } from '../src/core/config';
 import { parseEml } from '../src/core/parse/mime';
 import { scanMail } from '../src/core/engine';
 import { startReports } from '../src/reputation/client';
-import { fileMode, MAX_FILE, publicUrl, sha256, validOptions } from '../src/reputation/policy';
+import { fileMode, MAX_FILE, sanitizeOptions, sha256, urlDecision, validOptions } from '../src/reputation/policy';
 import { OFF, type Policy, type RequestItem, type Scope } from '../src/reputation/types';
 import { loadFixture } from './helpers';
 
-const all: Policy = { enabled: true, ready: true, revision: 'test', hashes: true, uploads: true, urls: true, extensions: ['pdf'] };
+const all: Policy = { enabled: true, ready: true, revision: 'test', hashes: true, uploads: true, urls: true, urlMode: 'always', extensions: ['pdf'] };
 const file = (filename: string, content = new TextEncoder().encode('%PDF-sample')) =>
   ({ filename, content, size: content.length, mimeType: 'application/octet-stream' });
 const raw = loadFixture('navigation/reputation.eml');
@@ -24,22 +24,20 @@ describe('VirusTotal consent and public URL filtering', () => {
     expect(validOptions({ ...all, uploads: 1 })).toBe(false);
   });
 
-  it.each([
-    'http://localhost/', 'http://127.1', 'http://10.0.0.3', 'https://[::1]', 'http://169.254.169.254/',
-    'https://192.168.1.2.nip.io', 'https://office.internal', 'mailto:abc@example.com', 'file:///notes',
-    'https://abc:secret@example.org/', 'https://www.example.com:444/', 'https://example.com/invitation',
-    'https://example.com/login', 'https://example.com/reset/a', 'https://example.com/oauth',
-    'https://example.com/news?id=123', 'https://example.com/a%40b.com', 'https://example.com/x#token',
-    'https://example.com/550e8400-e29b-41d4-a716-446655440000', 'https://example.com/?X-Amz-Signature=test',
-    'https://example.com/abc?q=foo', 'https://example.com/one-time', 'https://alice.example.com/',
-    'https://example.com/%72eset', 'https://example.com/../news', 'https://example.com/a?next=https://other.com',
-  ])('keeps %s local', url => expect(publicUrl(url)).toBeUndefined());
+  it.each(['https://example.com/reset?token=demo', 'http://192.168.1.100/',
+    'https://example.com/article?email=abc%40example.org&utm_source=news', 'https://example.com/a%20b?q=x'])
+    ('allows full web links without fragments: %s', value => {
+      expect(urlDecision(value + '#local')).toEqual({ value });
+    });
 
-  it('checks exact public URLs and applies the blocklist before querying', () => {
-    const url = 'https://www.example.com/news?page=2';
-    expect(publicUrl(url)).toBe(url);
+  it('excludes unsafe targets and invalid modes', () => {
+    for (const value of ['data:,hi', 'javascript:', 'https://alice:secret@example.org/', 'broken']) {
+      expect(urlDecision(value).value).toBeUndefined();
+    }
     DEFAULT_CONFIG.userBlockDomains.push('example.com');
-    try { expect(publicUrl(url)).toBeUndefined(); } finally { DEFAULT_CONFIG.userBlockDomains.pop(); }
+    try { expect(urlDecision('https://example.com/').value).toBeUndefined(); }
+    finally { DEFAULT_CONFIG.userBlockDomains.pop(); }
+    expect(validOptions({ ...all, urlMode: 'anything' })).toBe(false);
   });
 
   it('evaluates all independent consent switches without an implicit fallback', () => {
@@ -98,13 +96,13 @@ describe('binding reports to parsed messages', () => {
     let valid = true;
     const stop = startReports(mail, { ...DEFAULT_POLICY, vt: all }, source, 'INBOX/42', () => valid, update);
     try {
-      await vi.waitFor(() => expect(requests).toHaveLength(3));
-      expect(requests.map(r => r.item.kind)).toEqual(['url', 'hash', 'upload']);
+      await vi.waitFor(() => expect(requests).toHaveLength(4));
+      expect(requests.map(r => r.item.kind)).toEqual(['url', 'url', 'hash', 'upload']);
       expect(requests.every(r => r.scope.source === source && r.scope.id === 'INBOX/42')).toBe(true);
-      expect(requests[1]?.item).not.toHaveProperty('filename');
-      expect(requests[1]?.item).not.toHaveProperty('data');
-      expect(requests[2]?.item.data).toBe('JVBERi0xLjQKJSVFT0YK');
-      expect(JSON.stringify(requests)).not.toMatch(/synthetic|sample.txt|student@/);
+      expect(requests[2]?.item).not.toHaveProperty('filename');
+      expect(requests[2]?.item).not.toHaveProperty('data');
+      expect(requests[3]?.item.data).toBe('JVBERi0xLjQKJSVFT0YK');
+      expect(JSON.stringify(requests)).not.toMatch(/sample.txt|student@/);
       answer('u0');
       expect(update.mock.lastCall?.[1]).toEqual(['https://example.com/news']);
       expect(scanMail(mail, DEFAULT_POLICY).verdict.score).toBe(0);
@@ -132,4 +130,60 @@ describe('binding reports to parsed messages', () => {
     stops.forEach(stop => stop());
     expect(requests).toEqual([]);
   });
+});
+
+describe('custom VirusTotal URL and attachment policy', () => {
+  it('removes retired groups from old selections without changing independent hash consent', () => {
+    const options = { ...all, extensions: ['msc', 'iso', 'reg', 'dmg'] };
+    expect(sanitizeOptions(options)).toMatchObject({ uploads: false, extensions: [], hashes: true });
+    expect(sanitizeOptions({ ...options, extensions: ['iso', 'txt'] })).toMatchObject({ uploads: true, extensions: ['txt'] });
+    for (const ext of options.extensions) {
+      const sample = file('sample.' + ext, new Uint8Array([1]));
+      expect(fileMode(sample, { ...DEFAULT_POLICY, vt: options }, true)).toBe('hash');
+      expect(fileMode(sample, { ...DEFAULT_POLICY, vt: { ...options, hashes: false } }, true)).toBeUndefined();
+    }
+  });
+});
+
+it('refreshes only eligible reports without resending bytes or dropping active URL warnings', async () => {
+  const { requests, answer } = fakePort();
+  const mail = await parseEml(raw, DEFAULT_CONFIG, { verifyFiles: true });
+  const update = vi.fn();
+  const reports = startReports(mail, { ...DEFAULT_POLICY, vt: all }, 'manual', 'test', () => true, update);
+  try {
+    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    reports.refresh();
+    expect(requests).toHaveLength(4);
+    for (const slot of ['u0', 'u1', 'f0', 'f1']) answer(slot);
+    reports.refresh();
+    expect(update.mock.lastCall?.[1]).toContain('https://example.com/news');
+    expect(requests).toHaveLength(8);
+    for (const { item } of requests.slice(4)) {
+      expect(item.refresh).toBe(true);
+      expect(item).not.toHaveProperty('data');
+    }
+    expect(requests[7]?.item.kind).toBe('upload');
+    reports();
+    reports.refresh();
+    expect(requests).toHaveLength(8);
+  } finally { reports(); }
+});
+
+it('filters hash lookups independently and never broadens an empty selection', () => {
+  const mode = (name: string, hashExtensions?: string[]) =>
+    fileMode(file(name), { ...DEFAULT_POLICY, vt: { ...all, hashExtensions } }, true);
+  expect(mode('a.dat')).toBe('hash');
+  expect(mode('a.csv', [])).toBeUndefined();
+  expect(mode('a.CSV', ['csv'])).toBe('hash');
+  expect(mode('a.CSV', ['txt'])).toBeUndefined();
+  expect(mode('a.pdf', ['csv'])).toBe('upload');
+  expect(mode('a.pdf', ['pdf'])).toBe('upload');
+  expect(mode('a.txt.pdf', ['pdf'])).toBe('hash');
+  expect(mode('a.txt.pdf', ['txt'])).toBeUndefined();
+  expect(mode('a.p\u200bdf', ['pdf'])).toBeUndefined();
+  expect(sanitizeOptions({ ...all, hashExtensions: ['iso'] }).hashExtensions).toEqual([]);
+  expect(validOptions({ ...all, hashExtensions: [] })).toBe(true);
+  for (const hashExtensions of [null, 'txt', ['*'], ['PDF'], ['.txt'], ['zip', 'zip']]) {
+    expect(validOptions({ ...all, hashExtensions })).toBe(false);
+  }
 });

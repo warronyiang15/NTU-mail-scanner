@@ -255,3 +255,59 @@ it('preserves privacy in a crowded tooltip, then clears it on badge reuse', asyn
   expect(badge.title).not.toContain('隱私');
   expect(badge.shadowRoot?.textContent).not.toContain('隱私');
 });
+
+it('reloads the selected report without fetching mail and polls pending results without restarting work', async () => {
+  const item = { mode: 'upload', index: 0, label: 'example.txt', state: 'skipped', reason: 'processing' };
+  send.mockResolvedValueOnce({ ...reply('Example'), reports: [item] });
+  buttons()[0]!.click();
+  const reports = () => reader().querySelector('.reputation')!;
+  const refresh = () => reports().querySelector('button')!;
+  await vi.waitFor(() => expect(reports()?.textContent).toContain('仍在分析中'));
+  send.mockResolvedValueOnce([{ ...item, state: 'pending', reason: undefined }]);
+  refresh().click();
+  refresh().click();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(10, { type: 'vt/refresh', id: 'first' }, { frameId: 0 });
+  await vi.waitFor(() => expect(reports().querySelector('.vt-spinner')).not.toBeNull());
+  expect(refresh().disabled).toBe(false);
+  expect(reports().textContent).toContain('已更新進度，仍在等待報告');
+  send.mockResolvedValueOnce([{ ...item, state: 'clear', reason: undefined, total: 73, assessed: 60, malicious: 0, suspicious: 0 }]);
+  update(10, list);
+  expect(send).toHaveBeenLastCalledWith(10, { type: 'vt/preview', id: 'first' }, { frameId: 0 });
+  await vi.waitFor(() => expect(reports().textContent).toContain('60/73 個引擎完成評估'));
+  expect(reports().querySelector('.vt-spinner')).toBeNull();
+  expect(refresh().disabled).toBe(false);
+  expect(reader().textContent).toContain('Example');
+});
+
+it('keeps the refresh control available across polling and honors clicks during a pending read', async () => {
+  const pending = { mode: 'upload', index: 0, label: 'report.txt', state: 'pending' };
+  send.mockResolvedValueOnce({ ...reply('Example'), reports: [pending] });
+  buttons()[0]!.click();
+  await vi.waitFor(() => expect(reader().querySelector('.vt-spinner')).not.toBeNull());
+  const button = reader().querySelector<HTMLButtonElement>('.reputation button')!;
+  expect(button.disabled).toBe(false);
+  let resolve!: (items: unknown[]) => void;
+  send.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  update(10, list);
+  button.click();
+  button.click();
+  expect(button.textContent).toContain('正在更新');
+  const date = 1704067200;
+  const checkedAt = date + 3600;
+  send.mockResolvedValueOnce([{ ...pending, state: 'clear', date, checkedAt }]);
+  resolve([pending]);
+  await vi.waitFor(() => expect(reader().querySelectorAll('.reputation time')).toHaveLength(2));
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenLastCalledWith(10, { type: 'vt/refresh', id: 'first' }, { frameId: 0 });
+  expect(reader().querySelector('.reputation button')).toBe(button);
+  const [checked, analysis] = reader().querySelectorAll('time');
+  expect(checked!.textContent).toContain('查詢完成');
+  expect(analysis!.textContent).toContain('報告分析');
+  const format = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    second: '2-digit', timeZoneName: 'shortOffset',
+  });
+  expect(checked!.textContent).toContain(format.format(checkedAt * 1000));
+  expect(analysis!.textContent).toContain(format.format(date * 1000));
+});

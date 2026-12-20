@@ -1,4 +1,3 @@
-import { parse } from 'tldts';
 import { DEFAULT_CONFIG, type ScanPolicy } from '../core/config';
 import { isBlockedLinkHost } from '../core/checks/links';
 import { detectFileType } from '../core/util/file-type';
@@ -15,43 +14,57 @@ export const MAX_LINKS = 20;
 export const MAX_FILES = 20;
 export const HASH = /^[a-f0-9]{64}$/;
 
+export function canUpload(extension: string) {
+  const group = getAttachmentExtension(extension)?.group;
+  return !!group && group !== 'system' && group !== 'disk-image';
+}
+
+export function sanitizeOptions({ enabled, urls, hashes, uploads, extensions, hashExtensions, urlMode }: Options): Options {
+  const selected = extensions.filter(canUpload);
+  return { enabled, urls, hashes, uploads: uploads && selected.length > 0, extensions: selected,
+    ...(hashExtensions !== undefined ? { hashExtensions: hashExtensions.filter(canUpload) } : {}),
+    ...(urls ? { urlMode: urlMode ?? 'ask' } : {}) };
+}
+
+function validExtensions(list: unknown): list is string[] {
+  return Array.isArray(list) && list.length <= 200 && new Set(list).size === list.length &&
+    list.every(ext => typeof ext === 'string' && getAttachmentExtension(ext)?.extension === ext);
+}
+
 export function validOptions(raw: unknown): raw is Options {
   const o = raw as Options;
   return !!o && typeof o.enabled === 'boolean' && typeof o.urls === 'boolean' &&
     typeof o.hashes === 'boolean' && typeof o.uploads === 'boolean' &&
-    Array.isArray(o.extensions) && o.extensions.length <= 200 && new Set(o.extensions).size === o.extensions.length &&
-    o.extensions.every(ext => typeof ext === 'string' && getAttachmentExtension(ext)?.extension === ext) &&
+    (o.urlMode === undefined || o.urlMode === 'ask' || o.urlMode === 'always') &&
+    validExtensions(o.extensions) && (o.hashExtensions === undefined || validExtensions(o.hashExtensions)) &&
     (!o.uploads || o.extensions.length > 0);
 }
 
-const PRIVATE = /(?:auth|login|sign[-_]?in|logout|sso|oauth|reset|passw|recover|confirm|invita|invite|verif|activat|magic|token|secret|signed|signature|session|account|unsubscribe|recipient|redirect|callback|webmail|tracking|private|access|share|email|user|ticket|one[-_]?time|redeem|student|password|join|profile|personal|checkout|billing|payment|admin|intranet|localhost|internal|localdomain|nip\.io|sslip\.io|lvh\.me)/i;
-
-export function publicUrl(raw: string): string | undefined {
-  const target = classifyTarget(raw);
-  if (!target.host || !target.destination || !['http', 'https'].includes(target.scheme)) return;
-  const { host, destination } = target;
-  if (isBlockedLinkHost(host, DEFAULT_CONFIG) || inspectDomain(host) === 'invalid') return;
-  const parsed = parse(host, { allowPrivateDomains: true, extractHostname: false });
-  if (!parsed.domain || !parsed.isIcann || parsed.isIp || parsed.isPrivate) return;
+export function urlDecision(raw: string): { value?: string; reason?: string } {
+  const { host, destination, scheme } = classifyTarget(raw);
+  if (!host || !destination || !['http', 'https'].includes(scheme) || inspectDomain(host) === 'invalid')
+    return { reason: '無法確認網址格式' };
+  if (isBlockedLinkHost(host, DEFAULT_CONFIG)) return { reason: '網域已封鎖' };
   const url = new URL(destination);
-  if (url.port || url.username || url.password || url.hostname !== host || PRIVATE.test(destination)) return;
-  // Only a small public subset is eligible. Never strip a sensitive component and query a different URL.
-  if (/[%#@\\\s]|[^\x21-\x7e]/.test(raw) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(raw)) return;
-  if (host.split('.').some(label => label.length > 24 || /\d{3}|[a-f\d]{12}/i.test(label))) return;
-  if (parsed.subdomain && !/^(?:www\d?|docs|blog|news|help|support|en|zh|events|download|static|cdn)$/i.test(parsed.subdomain)) return;
-  const segments = url.pathname.split('/');
-  if (segments.length > 8 || segments.some(segment => !/^[a-z.-]{0,24}$/.test(segment) || /[a-z]{17}/.test(segment))) return;
-  if (segments.some(segment => /^(?:u|t|r|id|me|s|go|mail|click|link|track|v|code|key|otp|unsubscribe)$/.test(segment))) return;
-  if (url.search && !/^\?(?:page=[1-9]\d{0,2}|lang=[a-z]{2}(?:-[a-z]{2})?)$/i.test(url.search)) return;
-  return destination;
+  if (url.username || url.password) return { reason: '網址內嵌帳號或密碼' };
+  url.hash = '';
+  return { value: url.href };
 }
 
 export function uploadName(name: string, options: Options) {
   const parsed = parseAttachmentFilename(name);
   const { flags, literalSuffix, suffix } = parsed;
-  return options.uploads && !!literalSuffix && literalSuffix === suffix && options.extensions.includes(suffix)
+  return options.uploads && !!literalSuffix && literalSuffix === suffix && canUpload(suffix) && options.extensions.includes(suffix)
     && !parsed.limited && !flags.ambiguous && !flags.pathComponents && !/[<>:"|?*]/.test(name)
     && name.trim() === name && !parsed.precedingSuffixes.some(s => !!getAttachmentExtension(s));
+}
+
+export function hashName(name: string, options: Options) {
+  if (!options.hashes) return false;
+  if (options.hashExtensions === undefined) return true;
+  const { literalSuffix, suffix, flags, limited } = parseAttachmentFilename(name);
+  return !limited && !flags.ambiguous && !flags.pathComponents && literalSuffix === suffix &&
+    canUpload(literalSuffix) && options.hashExtensions.includes(literalSuffix);
 }
 
 export function fileMode(file: Attachment, policy: ScanPolicy, complete: boolean): Mode | undefined {
@@ -66,7 +79,7 @@ export function fileMode(file: Attachment, policy: ScanPolicy, complete: boolean
       : hasHtmlPrefix(file.content) && extension.rule !== 'html';
     if (!mismatch) return 'upload';
   }
-  return options.hashes ? 'hash' : undefined;
+  return hashName(file.filename, options) ? 'hash' : undefined;
 }
 
 export async function sha256(bytes: Uint8Array) {

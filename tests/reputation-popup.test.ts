@@ -21,7 +21,9 @@ it('presents the exact searchable selection, requires consent and handles denied
   expect(get('enabled').checked).toBe(false);
   expect(get('selection').hidden).toBe(true);
   const labels = [...get('types').querySelectorAll('label')];
-  expect(labels).toHaveLength(ATTACHMENT_EXTENSION_CATALOG.length);
+  expect(labels).toHaveLength(ATTACHMENT_EXTENSION_CATALOG.filter(ext => !['disk-image', 'system'].includes(ext.group)).length);
+  expect(get('types').textContent).not.toMatch(/磁碟映像|可觸發系統操作|\.iso|\.reg/);
+  expect(get('authority')).toBeNull();
   get('enabled').click();
   get('uploads').click();
   get('save').click();
@@ -32,11 +34,9 @@ it('presents the exact searchable selection, requires consent and handles denied
   labels.find(label => label.textContent === '.lnk')!.click();
   expect(get('selected').textContent).toContain('.lnk');
   expect(get('selected').textContent).not.toContain('.msi');
-  get('authority').click();
   get('clear').click();
-  expect(get('authority').checked).toBe(false);
+  expect(get('selected').textContent).toContain('未選取');
   labels.find(label => label.textContent === '.lnk')!.click();
-  get('authority').click();
   get('save').click();
   await vi.waitFor(() => expect(get('feedback').textContent).toContain('未取得網站權限'));
   expect(request).toHaveBeenCalledWith({ origins: [ORIGIN] });
@@ -61,4 +61,84 @@ it('keeps the local score while highlighting stale detections and literal item n
   expect(parent.textContent).toContain('惡意 2');
   expect(parent.textContent).toContain('報告已過期');
   expect(parent.querySelector('img')).toBeNull();
+});
+
+it('migrates URL checks to ask and saves always and never modes', async () => {
+  const html = readFileSync(import.meta.dirname + '/../src/popup/popup.html', 'utf8');
+  document.body.replaceChildren(...new DOMParser().parseFromString(html, 'text/html').body.children);
+  const sendMessage = vi.fn(async () => true);
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, permissions: { request: async () => true } });
+  const update = bindReputation(vi.fn());
+  const get = (id: string) => document.querySelector<HTMLInputElement>('#vt-' + id)!;
+  const vt = { ...OFF, enabled: true, urls: true, ready: true, revision: '1' };
+  update({ ...DEFAULT_SETTINGS, vt });
+  expect(get('ask').checked).toBe(true);
+  get('always').click();
+  get('save').click();
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'vt/save', options: { ...OFF, enabled: true, urls: true, urlMode: 'always' },
+  })));
+  update({ ...DEFAULT_SETTINGS, vt: { ...vt, urlMode: 'always' } });
+  expect(get('always').checked).toBe(true);
+  get('never').click();
+  get('save').click();
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'vt/save', options: { ...OFF, enabled: true, urls: false },
+  })));
+});
+
+it('edits separate hash and upload sets in one searchable picker and restores them', async () => {
+  const html = readFileSync(import.meta.dirname + '/../src/popup/popup.html', 'utf8');
+  document.body.replaceChildren(...new DOMParser().parseFromString(html, 'text/html').body.children);
+  const sendMessage = vi.fn(async () => true);
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, permissions: { request: async () => true } });
+  const update = bindReputation(vi.fn());
+  const get = (id: string) => document.querySelector<HTMLInputElement>('#vt-' + id)!;
+  const label = (ext: string) => [...get('types').querySelectorAll('label')].find(el => el.textContent === '.' + ext)!;
+  const vt = { ...OFF, enabled: true, hashes: true, ready: true, revision: '1' };
+  update({ ...DEFAULT_SETTINGS, vt });
+  expect(get('all').checked).toBe(true);
+  expect(get('picker').hidden).toBe(true);
+  get('all').click();
+  get('save').click();
+  expect(get('feedback').textContent).toContain('請選取要查詢雜湊');
+  expect(sendMessage).not.toHaveBeenCalled();
+  label('pdf').click();
+  get('uploads').click();
+  expect(get('edit-upload').getAttribute('aria-pressed')).toBe('true');
+  expect(label('pdf').querySelector('input')!.checked).toBe(false);
+  label('txt').click();
+  get('edit-hash').click();
+  expect(label('pdf').querySelector('input')!.checked).toBe(true);
+  expect(label('txt').querySelector('input')!.checked).toBe(false);
+  get('search').value = 'not-an-extension';
+  get('search').dispatchEvent(new Event('input'));
+  expect(get('empty').hidden).toBe(false);
+  get('save').click();
+  const options = { ...OFF, enabled: true, hashes: true, uploads: true, hashExtensions: ['pdf'], extensions: ['txt'] };
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'vt/save', options })));
+  update({ ...DEFAULT_SETTINGS, vt: { ...vt, ...options } });
+  expect(get('all').checked).toBe(false);
+  expect(get('empty').hidden).toBe(true);
+  get('clear').click();
+  expect(get('edit-hash').textContent).toContain('0');
+  get('edit-upload').click();
+  expect(label('txt').querySelector('input')!.checked).toBe(true);
+});
+
+it('groups pending decisions by hostname, keeps controls stable and hides opaque decision keys', () => {
+  const parent = document.createElement('div');
+  const items = ['news.example', 'news.example', 'sub.news.example'].map((label, index) => ({
+    label, index, state: 'ask' as const, mode: 'url' as const, choiceKey: 'secret-' + label,
+  }));
+  showReports(parent, items, vi.fn());
+  const card = parent.querySelector('aside')!;
+  expect(card.textContent).toContain('news.example × 2');
+  expect(card.querySelectorAll('button')).toHaveLength(4);
+  expect(parent.innerHTML).not.toContain('secret-');
+  expect(parent.querySelector('header button')).toBeNull();
+  showReports(parent, items, vi.fn());
+  expect(parent.querySelector('aside')).toBe(card);
+  showReports(parent, [{ index: 0, mode: 'url', state: 'excluded', label: 'news.example' }]);
+  expect(parent.querySelector('aside')).toBeNull();
 });

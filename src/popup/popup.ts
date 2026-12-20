@@ -191,7 +191,7 @@ const errorEl = $('#error');
 const resultRoot = createPanelRoot($('#result'));
 let refreshManual: (() => void) | undefined;
 let generation = 0;
-let stopReports: (() => void) | undefined;
+let stopReports: ReturnType<typeof startReports> | undefined;
 
 function clearManual() {
   stopReports?.();
@@ -218,7 +218,7 @@ async function scan(raw: string | File): Promise<void> {
       renderAnalysis(resultRoot, scanMail(mail, settings));
       const panel = resultRoot.querySelector<HTMLElement>('.panel')!;
       stopReports = startReports(mail, settings, 'manual', id, () => current === generation && panel.isConnected,
-        items => showReports(panel, items));
+        items => showReports(panel, items, () => stopReports?.refresh()));
     };
     refreshManual();
   } catch (err) {

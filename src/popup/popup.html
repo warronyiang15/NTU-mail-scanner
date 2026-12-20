@@ -94,8 +94,25 @@
       #vt label { display: block; margin-top: 9px; font-weight: 600; }
       #vt input[type=search], #vt input[type=password] { width: 100%; padding: 6px; }
       #vt small { display: block; color: var(--muted); font-size: 12px; }
+      #vt-url-settings { margin:12px 0; padding:6px 10px 10px; border:1px solid var(--line); border-radius:8px; }
+      #vt-url-settings legend { font-weight:600; }
+      #vt-url-settings small { padding-left:23px; }
+      #vt-url-settings label { cursor:pointer; }
+      #vt-url-settings input { accent-color:var(--accent); }
+      #vt-always:checked { accent-color:var(--caution); }
+      #vt-selection { margin-top: 8px; }
+      #vt-selection [hidden] { display: none; }
+      #vt-methods { display: flex; gap: 3px; background: var(--bg); padding: 3px; border-radius: 7px; }
+      #vt-methods button { flex: 1; font-weight: 600; border-color: transparent; background: transparent; color: var(--muted); }
+      #vt-methods button[aria-pressed=true] { background: #fff; color: var(--accent); border-color: var(--line); }
+      #vt #vt-selection label { cursor: pointer; }
+      #vt-search { margin: 6px 0; }
+      #vt-clear { margin-top: 5px; font-size: 12px; }
       #vt-types { max-height: 164px; overflow: auto; padding: 4px 6px; background: var(--bg); }
-      #vt-types label { display: inline-block; margin: 3px 5px 3px 0; font-weight: 400; }
+      #vt-types label { display: inline-flex; align-items: center; margin: 3px 4px 3px 0; font-weight: 400;
+        padding: 2px 6px 2px 0; border-radius: 5px; background: white; border: 1px solid var(--line); }
+      #vt-types label:has(:checked) { background: #e8f2ff; border-color: #7cace4; color: #124780; }
+      #vt-types input { accent-color: var(--accent); }
       #vt-types b { display: block; margin-top: 5px; }
       #vt-selected { margin-top: 6px; color: #784500; }
       #vt-status { font-weight: 500; margin-left: 4px; color: #405979; }
@@ -156,23 +173,36 @@
       </details>
       <details id="vt" class="card">
         <summary>VirusTotal <span id="vt-status"></span></summary>
-        <small>儲存後自動套用至未讀、開啟及手動檢查的信件，不逐項詢問。關閉連結或附件掃描也會停用對應查詢。公開 API 僅限符合服務條款的非商業用途。</small>
+        <small>儲存後套用至未讀、開啟及手動檢查的信件。關閉連結或附件掃描也會停用對應查詢。公開 API 僅限符合服務條款的非商業用途。</small>
         <label><input type="checkbox" id="vt-enabled"> 啟用 VirusTotal</label>
         <label for="vt-key">API 金鑰</label>
         <input id="vt-key" type="password" autocomplete="off" maxlength="64" placeholder="輸入個人 API 金鑰">
         <small>金鑰只保存在這個瀏覽器的擴充功能儲存空間。此空間並非安全保險庫。</small>
-        <label><input type="checkbox" id="vt-urls"> 查詢公開網址報告</label>
-        <small>傳送符合條件的完整網址，含路徑和查詢參數。Base64 可還原原文。只讀取既有報告。</small>
+        <fieldset id="vt-url-settings">
+          <legend>網址查詢方式</legend>
+          <label><input type="radio" name="vt-url" id="vt-never" checked> 不查詢網址</label>
+          <label><input type="radio" name="vt-url" id="vt-ask"> 每封信逐一確認網域</label>
+          <small>同一封信的相同網域只問一次。可在純文字預覽或開信時選擇。</small>
+          <label><input type="radio" name="vt-url" id="vt-always"> 自動查詢所有符合條件的網址</label>
+          <small>每封信最多檢查前 20 個連結。查詢會傳送完整網址（不含 # 片段），可能包含個資、內網位址、重設密碼或登入用的驗證碼。</small>
+        </fieldset>
         <label><input type="checkbox" id="vt-hashes"> 查詢附件雜湊</label>
         <small>只傳送 SHA-256，可辨識檔案。查無報告時不會因此上傳檔案。</small>
         <label><input type="checkbox" id="vt-uploads"> 允許自動上傳指定附件</label>
-        <small>優先傳送符合下列副檔名的完整檔案（最多 4 MiB）。VirusTotal 可能與第三方分享內容。其他附件只在啟用雜湊查詢時傳送雜湊。</small>
+        <small>勾選即同意優先傳送符合下列副檔名的完整檔案（最多 4 MiB）。VirusTotal 可能與第三方分享內容。若兩者都選取，優先上傳。無法上傳時，只對符合雜湊設定的附件查詢。</small>
         <div id="vt-selection" hidden>
-          <input type="search" id="vt-search" aria-label="搜尋副檔名" placeholder="搜尋副檔名或類別">
-          <div id="vt-types"></div>
-          <button id="vt-clear">清除選取</button>
-          <div id="vt-selected"></div>
-          <label><input type="checkbox" id="vt-authority"> 我有權分享這些檔案並同意自動上傳</label>
+          <div id="vt-methods" role="group" aria-label="選擇要編輯的附件規則">
+            <button id="vt-edit-hash" aria-controls="vt-picker"></button>
+            <button id="vt-edit-upload" aria-controls="vt-picker"></button>
+          </div>
+          <label id="vt-all-label"><input type="checkbox" id="vt-all"> 查詢所有附件的雜湊（含未知類型）</label>
+          <div id="vt-picker">
+            <input type="search" id="vt-search" aria-label="搜尋副檔名" placeholder="搜尋副檔名或類別">
+            <div id="vt-types"></div>
+            <small id="vt-empty" hidden>找不到符合的副檔名</small>
+            <button id="vt-clear">清除選取</button>
+          </div>
+          <div id="vt-selected" role="status"></div>
         </div>
         <div class="row"><button class="primary" id="vt-save">儲存授權</button><button id="vt-forget">停用並忘記金鑰</button></div>
         <small>停用無法收回已傳送的資料。</small>
