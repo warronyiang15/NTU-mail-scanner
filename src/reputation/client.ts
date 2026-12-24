@@ -3,7 +3,7 @@ import type { MailWithHtml } from '../core/parse/html';
 import { parseAttachmentFilename } from '../core/util/filename';
 import { classifyTarget } from '../core/util/target';
 import { encodeBytes, fileMode, MAX_FILE, MAX_FILES, MAX_LINKS, sha256, urlDecision } from './policy';
-import { flagged, PORT, type Item, type Report, type RequestItem, type Scope, type Source } from './types';
+import { flagged, HOURLY_LIMIT_REASON, PORT, type Item, type Report, type RequestItem, type Scope, type Source } from './types';
 
 export function verifyAttachments({ attachmentScan, vt }: ScanPolicy) {
   return attachmentScan && !!vt?.ready && (vt.hashes || vt.uploads);
@@ -161,10 +161,14 @@ export function startReports(
   function refresh() {
     if (closed || !valid()) return stop();
     const waiting = [...items.values()].some(item => item.state === 'pending');
+    const limited = [...items.values()].some(item => item.reason === HOURLY_LIMIT_REASON);
     const retry = [...requests].filter(([slot]) => {
       const item = items.get(slot)!;
       if (item.state === 'ask' || item.state === 'excluded') return false;
-      return !waiting || item.state === 'failed' || item.state === 'skipped';
+      if (item.reason === HOURLY_LIMIT_REASON) {
+        return item.mode !== 'upload' && !!item.resetAt && Date.now() >= item.resetAt * 1000;
+      }
+      return (!waiting && !limited) || item.state === 'failed' || item.state === 'skipped';
     });
     for (const [slot] of retry) {
       const { mode, index, label } = items.get(slot)!;

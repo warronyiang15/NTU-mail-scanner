@@ -169,7 +169,8 @@ async function submit(context: Context, signal: AbortSignal) {
     const file = { content: bytes, size: item.size!, filename: item.filename!, mimeType: item.mimeType! };
     if (fileMode(file, settings, scope.complete) !== 'upload' || await sha256(bytes) !== item.value) return { state: 'excluded' };
   }
-  const job: Job = { kind: item.kind, value: item.value, bytes, refresh: item.refresh, priority: !!item.refresh || scope.source !== 'list', valid: () => !signal.aborted };
+  const job: Job = { kind: item.kind, value: item.value, bytes, refresh: item.refresh, hourlyLimit: settings.vt?.hourlyLimit,
+    priority: !!item.refresh || scope.source !== 'list', valid: () => !signal.aborted };
   contexts.set(job, context);
   if (item.kind === 'hash') pendingHashes.add(context);
   try {

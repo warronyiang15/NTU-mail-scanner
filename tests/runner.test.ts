@@ -5,6 +5,43 @@ import { DEFAULT_POLICY } from '../src/core/config';
 import { LLM_OPTIONS } from '../src/llm/types';
 import { loadFixture } from './helpers';
 
+it('lists hyperlink destinations in the opened message and respects the link scanning setting', async () => {
+  const anchor = document.createElement('div');
+  document.body.append(anchor);
+  const raw = [
+    'Subject: Course links', 'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', '',
+    '<a href="https://example.test/watch?v=123&amp;list=4#chapter">NTU COOL</a>',
+    '<a href="https://example.test/other">&lt;img src=x&gt;</a>',
+    '<a href="https://demo:secret@example.test/download">Download</a>',
+  ].join('\r\n');
+  const scanner = startScanner({
+    name: 'test', getOpenMessage: () => ({ id: 'INBOX/24', anchor }),
+    fetchRawEml: async () => raw, readFromDom: () => null,
+  });
+  const panel = () => document.querySelector('[data-ntu-mail-scanner]')?.shadowRoot;
+  try {
+    scanner.setEnabled(true);
+    await vi.waitFor(() => expect(panel()?.querySelector('.link-destinations summary')?.textContent).toBe('連結目的地（3）'));
+    const section = panel()!.querySelector('.link-destinations')!;
+    expect(section.querySelector('li > bdi')?.textContent).toBe('NTU COOL');
+    expect([...section.querySelectorAll('code')].map(node => node.textContent)).toEqual([
+      'https://example.test/watch?v=123&list=4#chapter',
+      'https://example.test/other',
+      'https://example.test/download',
+    ]);
+    expect(section.textContent).toContain('<img src=x>');
+    expect(section.textContent).not.toContain('demo:secret');
+    expect(section.querySelector('a, img')).toBeNull();
+
+    scanner.setEnabled(true, { ...DEFAULT_POLICY, linkScan: false });
+    await vi.waitFor(() => expect(panel()?.textContent).toContain('連結掃描已關閉'));
+    expect(panel()?.querySelector('.link-destinations')).toBeNull();
+  } finally {
+    scanner.setEnabled(false);
+    anchor.remove();
+  }
+});
+
 it('ignores a delayed source response after rapid changes to opened-mail scanning', async () => {
   const anchor = document.createElement('div');
   document.body.append(anchor);

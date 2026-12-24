@@ -2,7 +2,7 @@ import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../
 import { scanMail, type Analysis } from '../core/engine';
 import { MAX_HTML_ITEMS } from '../core/parse/html-limits';
 import { parseEml } from '../core/parse/mime';
-import type { ParsedMail } from '../core/types';
+import type { Link, ParsedMail } from '../core/types';
 import { createPanelRoot, renderAnalysis } from '../ui/render';
 import { startReports, verifyAttachments } from '../reputation/client';
 import { showReports } from '../ui/reputation';
@@ -21,12 +21,12 @@ async function readMail(adapter: MailboxAdapter, msg: OpenMessage, verifyFiles: 
   return adapter.readFromDom(msg);
 }
 
-function showPanel(msg: OpenMessage, result: Analysis) {
+function showPanel(msg: OpenMessage, result: Analysis, links: readonly Link[]) {
   document.querySelectorAll(`[${PANEL_ATTR}]`).forEach((e) => e.remove());
   const host = document.createElement('div');
   host.setAttribute(PANEL_ATTR, msg.id);
   msg.anchor.before(host);
-  renderAnalysis(createPanelRoot(host), result);
+  renderAnalysis(createPanelRoot(host), result, links);
   return host.shadowRoot!.querySelector<HTMLElement>('.panel')!;
 }
 
@@ -61,7 +61,7 @@ export function startScanner(adapter: MailboxAdapter, navigation?: ReturnType<ty
       const active = adapter.getOpenMessage();
       if (enabled && current === generation && mail && active?.id === msg.id) {
         const analysis = scanMail(mail, policy);
-        const panel = showPanel(active, analysis);
+        const panel = showPanel(active, analysis, mail.links);
         if (policy.linkScan && navigation) {
           navigation.setSource(msg.id, mail.links, mail.to.slice(0, MAX_HTML_ITEMS).map(recipient => recipient.address));
           if (mail.to.length <= MAX_HTML_ITEMS) navigation.showCleanup(msg.id, panel);

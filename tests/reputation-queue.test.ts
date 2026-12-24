@@ -4,6 +4,7 @@ import { MAX_FILE } from '../src/reputation/policy';
 
 const API = 'https://www.virustotal.com/api/v3';
 const NOW = Date.UTC(2025, 10, 15, 12);
+const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const URL = 'https://example.com/survey?page=2';
 const ANALYSIS = 'test+abc/def=';
@@ -233,6 +234,53 @@ describe('VirusTotal queue', () => {
     await vi.advanceTimersByTimeAsync(4001);
     expect(await fifth).toMatchObject({ state: 'clear' });
     expect(restarted.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares a durable hourly limit across URLs and attachments and resets it at the next hour', async () => {
+    const first = harness();
+    const url = job(1, { kind: 'url', value: URL, hourlyLimit: 2 });
+    const request = job(2, { hourlyLimit: 2 });
+    const limit = { state: 'skipped', reason: 'hourly-limit', resetAt: (NOW + HOUR) / 1000 };
+    first.fetch.mockResolvedValueOnce(report('url', hash(1)));
+    expect(await first.send(url)).toMatchObject({ state: 'clear' });
+    const results = await Promise.all([first.send(request), first.send({ ...request }), first.send(job(3, { hourlyLimit: 2 }))]);
+    expect(results[0]).toMatchObject({ state: 'clear' });
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(limit);
+    expect(first.fetch).toHaveBeenCalledTimes(2);
+
+    const restarted = harness(first.stored);
+    expect(await restarted.send(url)).toMatchObject({ state: 'clear' });
+    expect(await restarted.send({ ...url, refresh: true })).toEqual(limit);
+    await vi.advanceTimersByTimeAsync(HOUR - 1);
+    expect(await restarted.send(job(3, { hourlyLimit: 2 }))).toEqual(limit);
+    expect(restarted.fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await restarted.send(job(3, { hourlyLimit: 2 }))).toMatchObject({ state: 'clear' });
+    expect(restarted.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes upload polls at the hourly limit and never records a skipped upload as attempted', async () => {
+    const { send, fetch, stored } = harness();
+    const upload = job(1, { kind: 'upload', bytes: Uint8Array.of(1), hourlyLimit: 1 });
+    const skipped = job(2, { ...upload, value: hash(2), bytes: Uint8Array.of(2) });
+    fetch.mockResolvedValueOnce(analysis()).mockResolvedValueOnce(analysis('completed'));
+    const pending = send(upload);
+    await clock();
+    expect(await send(skipped)).toMatchObject({ state: 'skipped', reason: 'hourly-limit' });
+    expect(stored.uploads).toEqual([[hash(1), NOW, ANALYSIS]]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await pending).toMatchObject({ state: 'flagged' });
+    const restarted = harness(stored);
+    restarted.fetch.mockResolvedValueOnce(analysis('completed'));
+    expect(await restarted.send({ ...upload, bytes: undefined, refresh: true })).toMatchObject({ state: 'flagged' });
+    expect(restarted.fetch.mock.calls[0]?.[1]?.method).toBe('GET');
+    await vi.advanceTimersByTimeAsync(HOUR - 5000);
+    restarted.fetch.mockResolvedValueOnce(analysis()).mockResolvedValueOnce(analysis('completed'));
+    const retried = restarted.send(skipped);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await retried).toMatchObject({ state: 'flagged' });
+    expect(restarted.fetch.mock.calls[1]?.[1]?.method).toBe('POST');
   });
 
   it('skips work that cannot fit inside the rolling daily quota or deadline', async () => {

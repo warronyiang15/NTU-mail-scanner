@@ -70,9 +70,9 @@ afterEach(() => {
 
 describe('unread pre-scan', () => {
   it.each([
-    ['<script type="text/plain">inert-marker</script>', 6, '可疑的 HTML 標記'],
-    ['<div onanimationstart="/* inert-marker */"></div>', 9, 'XSS'],
-  ])('prioritizes a dedicated HTML warning in the unread preview', async (markup, points, description) => {
+    ['<script type="text/plain">inert-marker</script>', 6, '<script>'],
+    ['<div onanimationstart="/* inert-marker */"></div>', 9, '<div> 的 onanimationstart 事件屬性'],
+  ])('returns the triggering markup as text without any attribute values', async (markup, points, evidence) => {
     fetchMock.mockImplementation(async () => mail('Shared subject', '<p>Meeting notes</p>' + markup, 'text/html'));
     const entry = row('1', 'Shared subject');
     tbody().append(entry);
@@ -82,7 +82,7 @@ describe('unread pre-scan', () => {
     const response = await scanner.preview(ids()[0]!);
     expect(response).toMatchObject({
       ok: true, preview: { text: 'Meeting notes' }, warnings: [MISSING_AUTH_WARNING],
-      htmlWarning: { title: expect.stringContaining(description), points },
+      htmlWarning: { points, evidence },
     });
     expect(JSON.stringify(response)).not.toContain('inert-marker');
     expect(entry.classList.contains('unread')).toBe(true);

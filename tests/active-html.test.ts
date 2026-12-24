@@ -20,10 +20,10 @@ it.each([null, '<p>Hi</p>', '<!-- <script> -->', '&lt;script&gt;'])('allows iner
   expect(verdict.signals.map(s => s.id)).toEqual(['auth.page-only']);
 });
 it.each([
-  '<body title="bgcolor=demo" name="memo style=animation-name:demo onanimationstart=demo>',
-  '<body name="memo onanimationstart=demo"></body>',
-  '<div onanimationstart="demo"></div>',
-])('raises the HTML event-handler warning during raw mail scanning for %s', async markup => {
+  ['<body title="bgcolor=demo" name="memo style=animation-name:demo onanimationstart=demo>', '<body> 的 name 屬性內含 onanimationstart'],
+  ['<body name="memo onanimationstart=demo"></body>', '<body> 的 name 屬性內含 onanimationstart'],
+  ['<div onanimationstart="demo"></div>', '<div> 的 onanimationstart 事件屬性'],
+])('raises the HTML event-handler warning during raw mail scanning for %s', async (markup, evidence) => {
   const raw = [
     'From: Sender <sender@example.test>',
     'To: Recipient <recipient@example.test>',
@@ -37,7 +37,7 @@ it.each([
   const result = scanMail(mail, DEFAULT_POLICY);
   expect(result.verdict).toMatchObject({ score: 9, level: 'danger' });
   expect(result.verdict.signals.filter(signal => signal.points > 0)).toEqual([
-    expect.objectContaining({ id: 'content.unsafe-html-event-handler', points: 9 }),
+    expect.objectContaining({ id: 'content.unsafe-html-event-handler', points: 9, evidence }),
   ]);
   expect(buildPreview(mail, false, result).text).toBe('Meeting notes');
 });

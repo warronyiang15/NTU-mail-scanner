@@ -3,8 +3,10 @@ import { isMissingAuthWarning } from '../core/checks/auth';
 import { isPrivacySignal } from '../core/checks/privacy';
 import type { Analysis } from '../core/engine';
 import type { ArchiveEntry } from '../core/checks/attachments';
+import { MAX_HTML_EVIDENCE_LENGTH, MAX_HTML_ITEMS } from '../core/parse/html-limits';
 import { attachmentNotes, MIME_UNAVAILABLE } from '../core/preview';
-import type { Level, Signal, Verdict } from '../core/types';
+import type { Level, Link, Signal, Verdict } from '../core/types';
+import { classifyTarget } from '../core/util/target';
 
 /**
  * Result panel.
@@ -54,6 +56,7 @@ const STYLE = `
   .html-warning { margin: 8px 0; padding: 8px 10px; border: 1px solid #c62828; border-inline-start-width: 4px;
                   border-radius: 6px; background: #fff0f0; color: #781414; }
   .html-warning p { margin: 4px 0 0; }
+  .html-warning code { display: block; margin-top: 2px; overflow-wrap: anywhere; }
   ul { margin: 6px 0 0; padding-left: 18px; }
   .pts { font-variant-numeric: tabular-nums; color: #57606a; margin-left: 4px; }
   .ev { display: block; color: #57606a; font-size: 12px; word-break: break-all; }
@@ -69,6 +72,12 @@ const STYLE = `
   .cleanup button { margin-left: 8px; background: white; color: #0b5cad; border: 1px solid #8daaca;
     border-radius: 5px; padding: 3px 8px; cursor: pointer; font: inherit; }
   .domains { overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+  .link-destinations { margin-top: 10px; padding-top: 8px; border-top: 1px solid #0002; }
+  .link-destinations summary { cursor: pointer; font-weight: 600; }
+  .link-destinations ol { max-height: 180px; overflow: auto; margin: 6px 0 0; padding-inline-start: 24px; }
+  .link-destinations li + li { margin-top: 6px; }
+  .link-destinations li { overflow-wrap: anywhere; }
+  .link-destinations code, .link-destinations small { display: block; }
   .files { margin-top: 10px; border-top: 1px solid #0002; padding-top: 8px; overflow-wrap: anywhere; }
   .files summary { cursor: pointer; font-weight: 600; }
   .files li { margin: 5px 0; }
@@ -84,12 +93,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
-export function htmlWarningBanner({ title, points }: Pick<Signal, 'title' | 'points'>): HTMLElement {
+export function htmlWarningBanner({ title, points, evidence }: Pick<Signal, 'title' | 'points' | 'evidence'>): HTMLElement {
   const banner = el('div', 'html-warning');
   banner.setAttribute('role', 'alert');
   const detail = el('p', '', title);
   detail.append(el('span', 'pts', `+${points}`));
   banner.append(el('strong', '', '危險 · 請勿直接開啟原始郵件'), detail);
+  if (evidence) {
+    const source = el('p', '', '觸發警告的原始 HTML 標記（只列名稱）');
+    source.append(el('code', '', evidence));
+    banner.append(source, el('p', '', '純文字預覽只顯示從郵件擷取出的內文。'));
+  }
   return banner;
 }
 
@@ -164,11 +178,47 @@ export function domainList(domains: Analysis['domains']) {
   return list;
 }
 
-export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis) {
+function linkDestinationList(links: readonly Link[]) {
+  const details = el('details', 'link-destinations');
+  details.open = true;
+  const items = links.slice(0, MAX_HTML_ITEMS);
+  details.append(el('summary', '', `連結目的地（${items.length}）`));
+  const list = el('ol');
+  for (const { href, text } of items) {
+    const target = classifyTarget(href);
+    const row = el('li');
+    const label = text.trim().replace(/\p{Bidi_Control}/gu, '').replace(/\s+/g, ' ');
+    if (label && label !== href.trim()) {
+      const short = label.slice(0, MAX_HTML_EVIDENCE_LENGTH).replace(/[\ud800-\udbff]$/, '');
+      row.append(el('bdi', '', short + (short.length < label.length ? '…' : '')));
+    }
+    if (target.action === 'block' || target.action === 'invalid') {
+      const message = target.action === 'block' ? `不安全的通訊協定（${target.scheme}:）` : '無法確認連結目的地';
+      row.append(el('small', '', message));
+    } else {
+      const url = target.destination ? new URL(target.destination) : null;
+      const credentials = !!(url?.username || url?.password);
+      if (url && credentials) url.username = url.password = '';
+      const destination = el('code');
+      const value = el('bdi', '', url?.href ?? href.trim());
+      value.dir = 'ltr';
+      destination.append(value);
+      row.append(destination);
+      if (credentials) row.append(el('small', '', '已隱藏網址內嵌的登入資訊'));
+    }
+    list.append(row);
+  }
+  details.append(list);
+  if (links.length > items.length) details.append(el('small', '', '已達連結顯示上限，其餘連結未列出。'));
+  return details;
+}
+
+export function renderAnalysis(root: ShadowRoot | HTMLElement, result: Analysis, links: readonly Link[] = []) {
   const embedded = result.attachments.some(item => item.embeddedContentUninspected);
   const panel = renderVerdict(root, result.verdict, result.coverage.length > 0, result.disabled, embedded);
   if (result.coverage.includes('mime-unavailable')) panel.append(el('p', 'warn', MIME_UNAVAILABLE));
   if (result.domains.length) panel.append(domainList(result.domains));
+  if (links.length && !result.disabled.includes('link')) panel.append(linkDestinationList(links));
   if (result.attachments.length) {
     const files = el('details', 'files');
     const notes = result.attachments.map(attachmentNotes);

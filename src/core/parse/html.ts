@@ -7,6 +7,7 @@ import { createHtmlPrivacyReader, type HtmlPrivacy } from './html-privacy';
 
 const BLOCKS = new Set(['p', 'div', 'br', 'li', 'tr', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const OMIT = new Set(['head', 'script', 'style', 'template', 'title', 'noscript']);
+const EVENT_HANDLER_ASSIGNMENT = /(?:^|[\s"'`])(on[a-z]{3,})\s*=/i;
 const EMBEDDED_ANIMATION_HANDLER = /(?:^|[\s"'`])onanimationstart\s*=/i;
 export const BARE_URL = /https?:\/\/[^\s<>"'）」』，。]+/gi;
 
@@ -16,7 +17,7 @@ interface HtmlInfo {
   unlinkedText: string;
   anchors: Link[];
   footerAnchors?: Set<Link>;
-  active: boolean;
+  activeMarkup?: string;
   unsafeEventHandler: boolean;
   limited: boolean;
   privacy: HtmlPrivacy;
@@ -27,6 +28,22 @@ export type MailWithHtml = ParsedMail & { htmlInfo?: HtmlInfo; sourceCapped?: bo
 
 function webLink(href: string, text: string): Link {
   return { href, text, host: classifyTarget(href).host };
+}
+
+function markupName(name: string): string {
+  return /^[a-z][\w:-]{0,39}$/i.test(name) ? name.toLowerCase() : '（名稱省略）';
+}
+
+function activeMarkupEvidence(tag: string, attrs: Record<string, string>): string | undefined {
+  if (tag === 'script') return '<script>';
+  for (const [name, value] of Object.entries(attrs)) {
+    if (/^on[a-z]+$/.test(name)) return `<${markupName(tag)}> 的 ${markupName(name)} 事件屬性`;
+    const embedded = EVENT_HANDLER_ASSIGNMENT.exec(value)?.[1];
+    if (embedded) return `<${markupName(tag)}> 的 ${markupName(name)} 屬性內含 ${markupName(embedded)}`;
+    if (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) && isScriptSchemeTarget(value)) {
+      return `<${markupName(tag)}> 的 ${name} 屬性使用指令碼網址`;
+    }
+  }
 }
 
 /** Extract inert text and link metadata in a single pass. Never construct a browser document. */
@@ -44,8 +61,8 @@ export function inspectHtml(html: string): HtmlInfo {
   let inertAt = 0;
   let styleAt = 0;
   let stylesheet = '';
-  let active = false;
-  let animationHandler = false;
+  let activeMarkup: string | undefined;
+  let animationHandler: string | undefined;
   let limited = false;
   const resources = createHtmlPrivacyReader();
 
@@ -56,14 +73,13 @@ export function inspectHtml(html: string): HtmlInfo {
         parser.pause();
         return;
       }
-      if (tag === 'script' || Object.entries(attrs).some(([name, value]) =>
-        /^on[a-z]+$/.test(name) ||
-        /(?:^|[\s"'`])on[a-z]{3,}\s*=/i.test(value) ||
-        (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) &&
-          isScriptSchemeTarget(value)),
-      )) active = true;
-      if (attrs.onanimationstart?.trim() || (tag === 'body' && EMBEDDED_ANIMATION_HANDLER.test(attrs.name ?? ''))) {
-        animationHandler = true;
+      activeMarkup ??= activeMarkupEvidence(tag, attrs);
+      if (!animationHandler) {
+        if (attrs.onanimationstart?.trim()) {
+          animationHandler = `<${markupName(tag)}> 的 onanimationstart 事件屬性`;
+        } else if (tag === 'body' && EMBEDDED_ANIMATION_HANDLER.test(attrs.name ?? '')) {
+          animationHandler = '<body> 的 name 屬性內含 onanimationstart';
+        }
       }
 
       let hidden = false;
@@ -152,14 +168,14 @@ export function inspectHtml(html: string): HtmlInfo {
       html = html.slice(0, read);
     }
   }
-  const malformedEventHandler = /<body\b[^<>]{0,4096}\bname\s*=\s*"[^"<>]*\bon[a-z]{3,}\s*=[^"<>]*>/i.test(html);
+  const malformedEventHandler = /<body\b[^<>]{0,4096}\bname\s*=\s*"[^"<>]*\b(on[a-z]{3,})\s*=[^"<>]*>/i.exec(html)?.[1];
   parser.end(html);
-  const unsafeEventHandler = animationHandler || malformedEventHandler;
+  const unsafeMarkup = animationHandler ?? (malformedEventHandler && `<body> 的 name 屬性內含 ${markupName(malformedEventHandler)}`);
   const text = parts.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n[\n ]*/g, '\n').trim();
   const privacy = resources.finish();
   return {
-    text, unlinkedText: unlinked.join(''), anchors, footerAnchors, active: active || unsafeEventHandler,
-    unsafeEventHandler, ...privacy, limited: limited || privacy.limited,
+    text, unlinkedText: unlinked.join(''), anchors, footerAnchors,
+    activeMarkup: unsafeMarkup ?? activeMarkup, unsafeEventHandler: !!unsafeMarkup, ...privacy, limited: limited || privacy.limited,
   };
 }
 

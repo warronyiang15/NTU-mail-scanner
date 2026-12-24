@@ -7,6 +7,7 @@ export interface Report {
   total?: number;
   date?: number;
   checkedAt?: number;
+  resetAt?: number;
 }
 
 export type Mode = 'url' | 'hash' | 'upload';
@@ -15,6 +16,7 @@ export type Source = 'list' | 'open' | 'manual';
 export interface Options {
   urlMode?: 'ask' | 'always';
   hashExtensions?: string[];
+  hourlyLimit?: number;
   enabled: boolean;
   urls: boolean;
   hashes: boolean;
@@ -38,7 +40,12 @@ export interface Item extends Report {
 export const flagged = (item: Report) => item.state === 'flagged' || !!item.malicious || !!item.suspicious;
 export const ORIGIN = 'https://www.virustotal.com/*';
 export const PORT = 'reputation-v1';
-export const OFF: Options = { enabled: false, urls: false, hashes: false, uploads: false, extensions: [] };
+export const DEFAULT_HOURLY_LIMIT = 20;
+export const MAX_HOURLY_LIMIT = 240;
+export const HOURLY_LIMIT_REASON = 'hourly-limit';
+export const OFF: Options = {
+  enabled: false, urls: false, hashes: false, uploads: false, extensions: [], hourlyLimit: DEFAULT_HOURLY_LIMIT,
+};
 
 export interface RequestItem {
   refresh?: boolean;

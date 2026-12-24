@@ -1,9 +1,10 @@
 import { HASH, MAX_FILE, sha256 } from './policy';
-import type { Mode, Report } from './types';
+import { DEFAULT_HOURLY_LIMIT, HOURLY_LIMIT_REASON, MAX_HOURLY_LIMIT, type Mode, type Report } from './types';
 
 const API = 'https://www.virustotal.com/api/v3';
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const MAX_JOBS = 24;
 const MAX_CALLERS = 64;
 const MAX_UPLOAD_MEMORY = 4 * MAX_FILE;
@@ -24,6 +25,7 @@ export interface Job {
   value: string;
   bytes?: Uint8Array;
   refresh?: boolean;
+  hourlyLimit?: number;
   priority: boolean;
   valid: () => boolean;
 }
@@ -61,6 +63,7 @@ interface Entry {
 interface Quota {
   requests: number[];
   pauseUntil: number;
+  hourly?: { window: number; used: number };
 }
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -76,7 +79,25 @@ function readQuota(value: unknown): Quota {
   const q = object(value);
   if (!q || !Array.isArray(q.requests) || q.requests.length > MAX_PER_DAY ||
       !q.requests.every(timestamp) || !timestamp(q.pauseUntil)) throw new Error('Invalid quota state');
-  return { requests: q.requests.slice().sort((a, b) => a - b), pauseUntil: q.pauseUntil };
+  const quota: Quota = { requests: q.requests.slice().sort((a, b) => a - b), pauseUntil: q.pauseUntil };
+  if (q.hourly !== undefined) {
+    const h = object(q.hourly);
+    if (!h || !timestamp(h.window) || !timestamp(h.used) || h.used > MAX_HOURLY_LIMIT) throw new Error('Invalid hourly quota state');
+    quota.hourly = { window: h.window, used: h.used };
+  }
+  return quota;
+}
+
+function hourlyUsage(quota: Quota, now: number) {
+  const window = Math.floor(now / HOUR);
+  return quota.hourly && quota.hourly.window >= window ? quota.hourly : { window, used: 0 };
+}
+
+function hourlyLimitReached(quota: Quota, now: number, job: Job): Report | undefined {
+  const { window, used } = hourlyUsage(quota, now);
+  if (used >= (job.hourlyLimit ?? DEFAULT_HOURLY_LIMIT)) {
+    return { state: 'skipped', reason: HOURLY_LIMIT_REASON, resetAt: (window + 1) * (HOUR / 1000) };
+  }
 }
 
 interface Upload {
@@ -311,9 +332,20 @@ export class ReputationQueue {
         let wakeAt = Infinity;
         for (const entry of this.entries.values()) {
           for (const caller of entry.callers) if (!live(caller)) caller.finish({ state: 'disabled' });
-          if (!entry.callers.size) {
+          const caller = entry.callers.values().next().value;
+          if (!caller) {
             this.finish(entry, { state: 'disabled' });
             continue;
+          }
+          if (!entry.analysis) {
+            const limited = hourlyLimitReached(this.quota, now, caller.job);
+            if (limited) {
+              const prior = caller.job.kind === 'upload' ? await this.prepareUpload(entry, caller.job) : undefined;
+              if (prior || !entry.analysis) {
+                this.finish(entry, prior ?? limited);
+                continue;
+              }
+            }
           }
           const start = Math.max(entry.readyAt, allowedAt);
           // Preserve poll time when a rolling minute window delays upload work.
@@ -376,10 +408,6 @@ export class ReputationQueue {
     const uploading = kind === 'upload' && !entry.analysis;
     if (entry.controller.signal.aborted) return { state: 'disabled' };
 
-    // Reserve durably before dispatch so a worker restart cannot reset the window.
-    const until = this.now() + RESERVATION_WINDOW;
-    quota.requests.push(Math.max(until, quota.requests.at(-1) ?? 0));
-    await this.options.writeQuota({ ...quota, requests: [...quota.requests] });
     for (const caller of entry.callers) {
       if (entry.controller.signal.aborted) return { state: 'disabled' };
       if (!live(caller)) continue;
@@ -399,7 +427,30 @@ export class ReputationQueue {
         body.set('file', new Blob([new Uint8Array(caller.job.bytes!)]), 'attachment.bin');
       }
       const now = this.now();
-      if (now >= entry.deadline || now > until) return { state: 'skipped', reason: 'timeout' };
+      if (now >= entry.deadline) return { state: 'skipped', reason: 'timeout' };
+      if (!entry.analysis) {
+        const limited = hourlyLimitReached(quota, now, caller.job);
+        if (limited) return limited;
+        const { window, used } = hourlyUsage(quota, now);
+        quota.hourly = { window, used: used + 1 };
+      }
+      // Reserve durably before dispatch so a worker restart cannot reset the window.
+      const until = now + RESERVATION_WINDOW;
+      quota.requests.push(Math.max(until, quota.requests.at(-1) ?? 0));
+      await this.options.writeQuota({ ...quota, requests: [...quota.requests] });
+      if (entry.controller.signal.aborted || !live(caller)) return { state: 'disabled' };
+      if (uploading) {
+        // Record the attempt before sending. Ambiguous failures never trigger a new POST.
+        this.uploads!.set(value, { at: now });
+        await this.persistUploads();
+      }
+      const window = Math.floor(this.now() / HOUR);
+      if (!entry.analysis && window > quota.hourly!.window && this.now() <= until) {
+        quota.hourly = { window, used: 1 };
+        await this.options.writeQuota({ ...quota, requests: [...quota.requests] });
+      }
+      if (entry.controller.signal.aborted || !live(caller)) return { state: 'disabled' };
+      if (this.now() >= entry.deadline || this.now() > until) return { state: 'skipped', reason: 'timeout' };
       const { status, payload, retryAfter } = await this.request(entry, path, method, key, body);
       if (entry.controller.signal.aborted) return { state: 'disabled' };
       if (status === 401 || status === 403) {
@@ -453,9 +504,6 @@ export class ReputationQueue {
     if (prior) return { state: 'skipped', reason: 'duplicate' };
     if (refresh) return { state: 'skipped', reason: 'expired' };
     if (this.uploads.size >= UPLOAD_LIMIT) return { state: 'skipped', reason: 'capacity' };
-    // Record the attempt before sending. Ambiguous failures never trigger a new POST.
-    this.uploads.set(value, { at: this.now() });
-    await this.persistUploads();
   }
 
   private async request(entry: Entry, path: string, method: string, key: string, body?: FormData) {

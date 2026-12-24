@@ -67,14 +67,14 @@ it('only fetches on request, renders literal data and restores focus after two p
 });
 
 it('places the HTML danger banner before routine warnings in the reader and results', async () => {
-  const mail = createMail({ html: '<p>Meeting notes</p><div onanimationstart="/* inert-marker */"></div>' });
+  const mail = createMail({ html: '<p>Foo</p><div onanimationstart="/* inert-marker */"></div>' });
   const result = analyzeMailDetailed(mail);
-  const { title, points } = result.verdict.signals[0]!;
+  const { title, points, evidence } = result.verdict.signals[0]!;
   const panel = document.createElement('div');
   renderAnalysis(panel, result);
 
   send.mockResolvedValueOnce({ ok: true, preview: buildPreview(mail, true, result),
-    warnings: ['拿不到收信伺服器的 SPF/DKIM/DMARC 結果'], htmlWarning: { title, points },
+    warnings: ['拿不到收信伺服器的 SPF/DKIM/DMARC 結果'], htmlWarning: { title, points, evidence },
   });
   buttons()[0]!.click();
   const content = reader().querySelector('#reader-content')!;
@@ -86,10 +86,13 @@ it('places the HTML danger banner before routine warnings in the reader and resu
     expect(warning.textContent).toContain('建議僅使用純文字預覽');
     expect(warning.textContent).toContain('XSS');
     expect(warning.textContent).toContain('+9');
+    expect(warning.querySelector('code')?.textContent).toBe('<div> 的 onanimationstart 事件屬性');
+    expect(warning.querySelector('code')?.children).toHaveLength(0);
+    expect(warning.textContent).toContain('純文字預覽只顯示從郵件擷取出的內文');
     expect(warning.nextElementSibling?.matches('.notice, .warn')).toBe(true);
     expect(root.textContent).not.toContain('inert-marker');
   }
-  expect(content.querySelector('.excerpt')?.textContent).toBe('Meeting notes');
+  expect(content.querySelector('.excerpt')?.textContent).toBe('Foo');
 });
 
 it('updates a pending OpenAI result in the unread reader without fetching the message again', async () => {

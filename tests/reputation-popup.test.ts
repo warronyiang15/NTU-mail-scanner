@@ -20,6 +20,7 @@ it('presents the exact searchable selection, requires consent and handles denied
   update(DEFAULT_SETTINGS);
   expect(get('enabled').checked).toBe(false);
   expect(get('selection').hidden).toBe(true);
+  expect(get('hourly-limit').value).toBe('20');
   const labels = [...get('types').querySelectorAll('label')];
   expect(labels).toHaveLength(ATTACHMENT_EXTENSION_CATALOG.filter(ext => !['disk-image', 'system'].includes(ext.group)).length);
   expect(get('types').textContent).not.toMatch(/磁碟映像|可觸發系統操作|\.iso|\.reg/);
@@ -42,9 +43,14 @@ it('presents the exact searchable selection, requires consent and handles denied
   expect(request).toHaveBeenCalledWith({ origins: [ORIGIN] });
   expect(sendMessage).not.toHaveBeenCalled();
   request.mockResolvedValue(true);
+  get('hourly-limit').value = '0';
+  get('save').click();
+  expect(get('feedback').textContent).toContain('每小時查詢上限');
+  expect(sendMessage).not.toHaveBeenCalled();
+  get('hourly-limit').value = '8';
   get('save').click();
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
-    type: 'vt/save', options: { ...OFF, enabled: true, uploads: true, extensions: ['lnk'] },
+    type: 'vt/save', options: { ...OFF, enabled: true, uploads: true, extensions: ['lnk'], hourlyLimit: 8 },
   })));
 });
 
@@ -61,6 +67,16 @@ it('keeps the local score while highlighting stale detections and literal item n
   expect(parent.textContent).toContain('惡意 2');
   expect(parent.textContent).toContain('報告已過期');
   expect(parent.querySelector('img')).toBeNull();
+});
+
+it('shows a local hourly reset when a VirusTotal item was skipped', () => {
+  const parent = document.createElement('div');
+  const resetAt = Date.UTC(2025, 11, 21, 13) / 1000;
+  const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(resetAt * 1000);
+  showReports(parent, [{ mode: 'hash', state: 'skipped', reason: 'hourly-limit', resetAt, index: 0, label: 'notes.txt' }]);
+  expect(parent.textContent).toContain('已達每小時查詢上限');
+  expect(parent.textContent).toContain(time);
+  expect(parent.textContent).not.toContain('查詢配額不足');
 });
 
 it('migrates URL checks to ask and saves always and never modes', async () => {

@@ -217,6 +217,22 @@ it('rejects stale message IDs, wrong frames, revoked access and disallowed modes
   expect(w.fetch).not.toHaveBeenCalled();
 });
 
+it('applies the configured hourly cap across messages and keeps usage on settings changes', async () => {
+  const w = await worker();
+  const options = { ...OFF, enabled: true, hashes: true, urls: true, urlMode: 'always' as const };
+  expect(await w.save({ ...options, hourlyLimit: 0 })).toBe(false);
+  expect(await w.save({ ...options, hourlyLimit: 1 })).toBe(true);
+  expect((await w.read()).vt.hourlyLimit).toBe(1);
+  expect(await w.dispatch(hash)).toBe('missing');
+  const url: RequestItem = { kind: 'url', index: 0, value: 'https://example.test/' };
+  expect(await w.dispatch(url, { id: 'INBOX/24' })).toBe('skipped');
+  expect(w.fetch).toHaveBeenCalledTimes(1);
+  expect(await w.save({ ...options, hourlyLimit: 2 })).toBe(true);
+  expect(await w.dispatch(url, { id: 'INBOX/24' })).toBe('missing');
+  expect(await w.dispatch({ ...url, value: 'https://other.example.test/' }, { id: 'INBOX/25' })).toBe('skipped');
+  expect(w.fetch).toHaveBeenCalledTimes(2);
+});
+
 it('never upgrades a missing hash report and rejects files outside exact upload consent', async () => {
   const w = await worker();
   await w.save({ ...OFF, enabled: true, hashes: true });

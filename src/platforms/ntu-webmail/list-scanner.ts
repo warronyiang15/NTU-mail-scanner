@@ -2,7 +2,7 @@ import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../
 import { scanMail } from '../../core/engine';
 import { startReports, verifyAttachments } from '../../reputation/client';
 import { sha256 } from '../../reputation/policy';
-import { flagged, type Item } from '../../reputation/types';
+import { flagged, HOURLY_LIMIT_REASON, type Item } from '../../reputation/types';
 import { parseEml } from '../../core/parse/mime';
 import { buildPreview, containerNotice, MIME_UNAVAILABLE } from '../../core/preview';
 import { isHtmlWarning } from '../../core/checks/active-html';
@@ -219,6 +219,7 @@ export function createListScanner(): ListScanner | null {
               if (entry.state.kind !== 'done') return;
               job.reports = items;
               entry.state.vt = items.some(flagged) ? 'flagged' : items.some(i => i.state === 'ask') ? 'ask' : items.some(i => i.state === 'pending') ? 'pending'
+                : items.some(i => i.reason === HOURLY_LIMIT_REASON) ? 'hourly-limit'
                 : items.some(i => i.state === 'skipped' || i.state === 'failed') ? 'skipped' : undefined;
               renderBadge(job);
             });
@@ -295,7 +296,7 @@ export function createListScanner(): ListScanner | null {
     const privacy = verdict.signals.filter(isPrivacySignal).map(({ title, evidence, category }) => ({ title, evidence, category }));
     job.canShowReports = !!job.fingerprint && await job.fingerprint === await sha256(raw);
     return { ok: true, preview, warnings, privacy, resources: mail.htmlInfo?.privacy.resources,
-      ...(htmlWarning ? { htmlWarning: { title: htmlWarning.title, points: htmlWarning.points } } : {}),
+      ...(htmlWarning ? { htmlWarning: { title: htmlWarning.title, points: htmlWarning.points, evidence: htmlWarning.evidence } } : {}),
       ...(job.canShowReports && job.reports ? { reports: job.reports } : {}),
       ...(job.canShowReports && job.llm ? { llm: job.llm } : {}) };
   }

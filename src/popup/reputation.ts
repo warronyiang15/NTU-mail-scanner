@@ -1,6 +1,6 @@
 import { ATTACHMENT_EXTENSION_GROUPS } from '../core/util/attachment-catalog';
-import { ORIGIN, OFF, type Options } from '../reputation/types';
-import { canUpload, sanitizeOptions } from '../reputation/policy';
+import { DEFAULT_HOURLY_LIMIT, MAX_HOURLY_LIMIT, ORIGIN, OFF, type Options } from '../reputation/types';
+import { canUpload, sanitizeOptions, validHourlyLimit } from '../reputation/policy';
 import { loadSettings, type Settings } from '../platforms/settings';
 
 export function bindReputation(apply: (settings: Settings) => void) {
@@ -92,10 +92,16 @@ export function bindReputation(apply: (settings: Settings) => void) {
 
   async function save(forget: boolean) {
     if (saving) return;
+    const hourlyLimit = input('hourly-limit').valueAsNumber;
+    if (!forget && !validHourlyLimit(hourlyLimit)) {
+      feedback.textContent = `每小時查詢上限須為 1 至 ${MAX_HOURLY_LIMIT} 的整數。`;
+      input('hourly-limit').focus();
+      return;
+    }
     const options: Options = forget ? OFF : {
       enabled: input('enabled').checked, urls: !input('never').checked,
       ...(!input('never').checked ? { urlMode: input('always').checked ? 'always' : 'ask' } : {}), hashes: input('hashes').checked,
-      uploads: input('uploads').checked, extensions: [...choices.upload],
+      uploads: input('uploads').checked, extensions: [...choices.upload], hourlyLimit,
       ...(!input('all').checked ? { hashExtensions: [...choices.hash] } : {}),
     };
     if (options.enabled && options.hashes && options.hashExtensions?.length === 0) {
@@ -150,6 +156,7 @@ export function bindReputation(apply: (settings: Settings) => void) {
     if (saving) return;
     const options = vt ?? OFF;
     for (const name of ['enabled', 'hashes', 'uploads'] as const) input(name).checked = options[name];
+    input('hourly-limit').value = String(options.hourlyLimit ?? DEFAULT_HOURLY_LIMIT);
     input(!options.urls ? 'never' : options.urlMode === 'always' ? 'always' : 'ask').checked = true;
     key.placeholder = vt?.setup === 'configured' || vt?.setup === 'permission' ? '已記住金鑰，留空沿用' : '輸入個人 API 金鑰';
     choices.upload = new Set(options.extensions);

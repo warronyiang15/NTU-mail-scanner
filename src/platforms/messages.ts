@@ -32,7 +32,7 @@ export type PreviewResponse =
     ok: true;
     preview: PreviewContent;
     warnings: string[];
-    htmlWarning?: Pick<Signal, 'title' | 'points'>;
+    htmlWarning?: Pick<Signal, 'title' | 'points' | 'evidence'>;
     privacy?: Pick<Signal, 'title' | 'evidence' | 'category'>[];
     resources?: ResourceInfo[];
     reports?: Item[];

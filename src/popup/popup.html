@@ -58,6 +58,7 @@
       #reader .html-warning { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--danger); border-inline-start-width: 4px;
                               border-radius: 6px; background: #fff0f0; color: #781414; }
       #reader .html-warning p { margin: 4px 0 0; }
+      #reader .html-warning code { display: block; margin-top: 2px; overflow-wrap: anywhere; }
       #reader .html-warning .pts { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
       #reader .excerpt { white-space: pre-wrap; unicode-bidi: plaintext; line-height: 1.7; }
       #reader ul { padding-left: 18px; }
@@ -97,6 +98,7 @@
       .service-settings { overflow-wrap: anywhere; }
       .service-settings label { display: block; margin-top: 9px; font-weight: 600; }
       #vt input[type=search], .service-settings input[type=password] { width: 100%; padding: 6px; }
+      #vt-hourly-limit { width: 7em; padding: 6px; }
       .service-settings small { display: block; color: var(--muted); font-size: 12px; }
       .service-settings fieldset { margin: 12px 0; padding: 6px 10px 10px; border: 1px solid var(--line); border-radius: 8px; }
       .service-settings legend { font-weight: 600; }
@@ -185,6 +187,9 @@
         <label for="vt-key">API 金鑰</label>
         <input id="vt-key" type="password" autocomplete="off" maxlength="64" placeholder="輸入個人 API 金鑰">
         <small>金鑰只保存在這個瀏覽器的擴充功能儲存空間。此空間並非安全保險庫。</small>
+        <label for="vt-hourly-limit">每小時查詢上限（連結和附件合計）</label>
+        <input id="vt-hourly-limit" type="number" min="1" max="240" step="1" value="20" required aria-describedby="vt-hourly-help">
+        <small id="vt-hourly-help">新查詢網址、查詢雜湊或上傳附件各算 1 項。快取結果與已上傳附件的分析進度不計入。用完後，等下一小時再查詢。</small>
         <fieldset id="vt-url-settings">
           <legend>網址查詢方式</legend>
           <label><input type="radio" name="vt-url" id="vt-never" checked> 不查詢網址</label>

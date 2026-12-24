@@ -7,7 +7,7 @@ import { getAttachmentExtension, getAttachmentMime } from '../core/util/attachme
 import { parseAttachmentFilename } from '../core/util/filename';
 import { classifyTarget } from '../core/util/target';
 import { inspectDomain } from '../core/util/confusables';
-import type { Options, Mode } from './types';
+import { DEFAULT_HOURLY_LIMIT, MAX_HOURLY_LIMIT, type Options, type Mode } from './types';
 
 export const MAX_FILE = 4 * 1024 * 1024;
 export const MAX_LINKS = 20;
@@ -19,11 +19,16 @@ export function canUpload(extension: string) {
   return !!group && group !== 'system' && group !== 'disk-image';
 }
 
-export function sanitizeOptions({ enabled, urls, hashes, uploads, extensions, hashExtensions, urlMode }: Options): Options {
+export function sanitizeOptions({ enabled, urls, hashes, uploads, extensions, hashExtensions, urlMode, hourlyLimit }: Options): Options {
   const selected = extensions.filter(canUpload);
   return { enabled, urls, hashes, uploads: uploads && selected.length > 0, extensions: selected,
+    hourlyLimit: hourlyLimit ?? DEFAULT_HOURLY_LIMIT,
     ...(hashExtensions !== undefined ? { hashExtensions: hashExtensions.filter(canUpload) } : {}),
     ...(urls ? { urlMode: urlMode ?? 'ask' } : {}) };
+}
+
+export function validHourlyLimit(limit: unknown): limit is number {
+  return typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= MAX_HOURLY_LIMIT;
 }
 
 function validExtensions(list: unknown): list is string[] {
@@ -36,6 +41,7 @@ export function validOptions(raw: unknown): raw is Options {
   return !!o && typeof o.enabled === 'boolean' && typeof o.urls === 'boolean' &&
     typeof o.hashes === 'boolean' && typeof o.uploads === 'boolean' &&
     (o.urlMode === undefined || o.urlMode === 'ask' || o.urlMode === 'always') &&
+    (o.hourlyLimit === undefined || validHourlyLimit(o.hourlyLimit)) &&
     validExtensions(o.extensions) && (o.hashExtensions === undefined || validExtensions(o.hashExtensions)) &&
     (!o.uploads || o.extensions.length > 0);
 }

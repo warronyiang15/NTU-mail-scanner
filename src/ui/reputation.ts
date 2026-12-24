@@ -1,4 +1,4 @@
-import { flagged, type Item } from '../reputation/types';
+import { flagged, HOURLY_LIMIT_REASON, type Item } from '../reputation/types';
 
 const labels = {
   ask: '等待確認', disabled: '已關閉', pending: '等待報告', skipped: '已略過，請檢查授權與查詢設定', excluded: '不符合傳送條件',
@@ -7,6 +7,7 @@ const labels = {
 };
 
 const reasons = new Map([
+  [HOURLY_LIMIT_REASON, '已達每小時查詢上限'],
   ['quota', '查詢配額不足，請稍後重新整理'],
   ['timeout', '等待報告逾時，請重新整理'],
   ['duplicate', '已略過重複上傳'],
@@ -99,6 +100,7 @@ export function showReports(parent: ParentNode, items: Item[], refresh?: (event:
   }
   const existing = header.querySelector('button');
   if (refresh && items.some(item => item.state !== 'ask' && item.state !== 'excluded' && item.state !== 'disabled' &&
+    !(item.reason === HOURLY_LIMIT_REASON && item.mode === 'upload') &&
     (item.state !== 'skipped' || (!!item.reason && reasons.has(item.reason))))) {
     const button = existing ?? document.createElement('button');
     if (!existing) {
@@ -143,6 +145,16 @@ export function showReports(parent: ParentNode, items: Item[], refresh?: (event:
     second: '2-digit', timeZoneName: 'shortOffset',
   });
   section.querySelectorAll(':scope > div').forEach(row => row.remove());
+  const limited = items.find(item => item.reason === HOURLY_LIMIT_REASON);
+  if (limited) {
+    const notice = document.createElement('div');
+    notice.style.cssText = 'margin-top:6px;color:#855b12';
+    const reset = limited.resetAt ? new Date(limited.resetAt * 1000) : null;
+    const time = reset && new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(reset);
+    notice.textContent = 'VirusTotal 已達每小時查詢上限。' + (time ? '額度重設時間：' + time + '。' : '') +
+      '重設後可重新開啟信件或重新掃描檔案。';
+    section.append(notice);
+  }
   for (const item of [...items].sort((a, b) => Number(flagged(b)) - Number(flagged(a)))) {
     if (item.state === 'ask') continue;
     const row = document.createElement('div');

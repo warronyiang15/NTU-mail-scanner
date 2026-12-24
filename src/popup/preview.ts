@@ -221,7 +221,8 @@ export function bindPreviews() {
         button.title = entry.subject || '（無主旨）';
         button.append(line('span', labels[entry.level], 'chip ' + entry.level),
           line('span', button.title, 'subject'));
-        if (entry.vt) button.append(line('span', entry.vt === 'flagged' ? 'VT ⚠' : entry.vt === 'ask' ? '確認網域' : entry.vt === 'pending' ? 'VT…' : 'VT?',
+        if (entry.vt) button.append(line('span', entry.vt === 'flagged' ? 'VT ⚠' : entry.vt === 'ask' ? '確認網域'
+          : entry.vt === 'pending' ? 'VT…' : entry.vt === 'hourly-limit' ? 'VT 達上限' : 'VT?',
           'chip ' + (entry.vt === 'flagged' ? 'danger' : 'caution')));
         if (entry.privacy) {
           button.append(line('span', entry.privacy === 'pixel' ? '疑似追蹤像素' : entry.privacy === 'link' ? '連結隱私' : '外部資源', 'privacy-tag small'));
