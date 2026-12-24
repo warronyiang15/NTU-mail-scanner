@@ -1,5 +1,7 @@
 # NTU Mail Scanner
 
+Slides: https://docs.google.com/presentation/d/1h3mQXlN-xBjwiwiw325yxjjp5NHv7lmMYNCyitAgZjc/edit?usp=sharing
+
 NTU 2026 資安實務 Final Project。以 Chrome Manifest V3 實作的 NTU Mail 安全檢查擴充功能。
 
 本機檢查涵蓋寄件驗證、冒用身分、中文內容、可疑連結、HTML、追蹤像素及附件。VirusTotal 與 OpenAI 檢查預設停用；基本功能不需要 API 金鑰。
