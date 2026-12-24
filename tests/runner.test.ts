@@ -5,6 +5,33 @@ import { DEFAULT_POLICY } from '../src/core/config';
 import { LLM_OPTIONS } from '../src/llm/types';
 import { loadFixture } from './helpers';
 
+it.each(['rejected', 'unavailable'])('shows incomplete coverage for %s source and withholds external checks', async state => {
+  const anchor = document.createElement('div');
+  document.body.append(anchor);
+  const sendMessage = vi.fn();
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const scanner = startScanner({
+    name: 'test', getOpenMessage: () => ({ id: 'INBOX/25', anchor }),
+    fetchRawEml: async () => state === 'unavailable' ? null : 'From: test@example.org\r\nX-Large: ' + 'x'.repeat(256 * 1024) + '\r\n\r\ntext',
+    readFromDom: () => null,
+  });
+  try {
+    scanner.setEnabled(true, { ...DEFAULT_POLICY, llm: {
+      ...LLM_OPTIONS, enabled: true, body: true, configured: true, ready: true, revision: 'test',
+    } });
+    const panel = () => document.querySelector('[data-ntu-mail-scanner]')?.shadowRoot;
+    await vi.waitFor(() => expect(panel()?.textContent).toContain('掃描不完整'));
+    expect(panel()?.textContent).toContain('需要完整的原始信件');
+    expect(sendMessage).not.toHaveBeenCalled();
+  } finally {
+    scanner.setEnabled(false);
+    anchor.remove();
+    warning.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('lists hyperlink destinations in the opened message and respects the link scanning setting', async () => {
   const anchor = document.createElement('div');
   document.body.append(anchor);

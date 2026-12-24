@@ -58,6 +58,18 @@ describe('checkAuth on the sample mails', () => {
 });
 
 describe('checkAuth when there is no trusted result', () => {
+  it('continues analysis when an untrusted result contains an unusual method name', () => {
+    const m = createMail({ source: 'eml', headers: [...EXTERNAL,
+      { key: 'authentication-results', value: 'untrusted.example; constructor=pass' }],
+    });
+    expect(ids(m)).toEqual(['auth.no-gateway-result']);
+  });
+
+  it('keeps separately owned private-suffix tenants out of DKIM alignment', () => {
+    expect(ids(mail('notice@first.github.io', 'dkim=pass header.d=second.github.io'))).toContain('auth.not-aligned');
+    expect(ids(mail('notice@first.github.io', 'dkim=pass header.d=mail.first.github.io'))).not.toContain('auth.not-aligned');
+  });
+
   it('warns at 0 points when only the page could be read', () => {
     const page = createMail({ source: 'dom', text: '...' });
     expect(run(page).map((x) => [x.id, x.points])).toEqual([['auth.page-only', 0]]);

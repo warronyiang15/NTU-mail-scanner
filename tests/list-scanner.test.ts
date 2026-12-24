@@ -296,7 +296,7 @@ describe('unread pre-scan', () => {
     expect(await scanner.preview(ids()[0]!)).toMatchObject({ ok: true, preview: { partial: true, truncated: true } });
     expect(cancel).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[1]).toEqual({
-      mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
     });
     expect(requested().every((url) => url.searchParams.get('_action') === 'viewsource'
       && url.searchParams.get('_token') === token)).toBe(true);

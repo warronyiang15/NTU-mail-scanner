@@ -140,13 +140,13 @@ describe('raw MIME alternatives', () => {
     expect((await parse(attached)).alternatives).toBeUndefined();
   });
 
-  it('reports a stream-backed alternative when the consumed raw bytes cannot be reread', async () => {
+  it('retains bounded stream bytes for alternative comparison', async () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(alternative));
         controller.close();
       },
     });
-    expect((await parse(stream)).alternatives).toBe('unavailable');
+    expect((await parse(stream)).alternatives).toMatchObject({ plain: expect.any(String), html: expect.any(String) });
   });
 });

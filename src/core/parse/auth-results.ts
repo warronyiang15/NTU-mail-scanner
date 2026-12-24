@@ -12,13 +12,31 @@ function toStatus(s: string | undefined): AuthStatus {
 
 /** Remove RFC 5322 comments, e.g. "(sender IP is 1.2.3.4)" */
 function stripComments(value: string): string {
-  let prev: string;
-  let out = value;
-  do {
-    prev = out;
-    out = out.replace(/\([^()]*\)/g, ' ');
-  } while (out !== prev);
-  return out;
+  const out: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const char of value) {
+    if (escaped) {
+      if (!depth) out.push(char);
+      escaped = false;
+    } else if (char === '\\') {
+      if (!depth) out.push(char);
+      escaped = true;
+    } else if (depth) {
+      if (char === '(') depth++;
+      else if (char === ')') depth--;
+    } else if (char === '"') {
+      quoted = !quoted;
+      out.push(char);
+    } else if (char === '(' && !quoted) {
+      depth = 1;
+      out.push(' ');
+    } else {
+      out.push(char);
+    }
+  }
+  return out.join('');
 }
 
 interface MethodResult {
@@ -32,7 +50,7 @@ export function parseAuthResultsValue(value: string): AuthResults {
   const parts = stripComments(value).split(';').map((p) => p.trim());
   const authservId = (parts[0] ?? '').split(/\s+/)[0]?.toLowerCase() ?? '';
 
-  const results: Record<string, MethodResult[]> = {};
+  const results = new Map<string, MethodResult[]>();
   const dkimDomains: string[] = [];
 
   for (const part of parts.slice(1)) {
@@ -41,7 +59,9 @@ export function parseAuthResultsValue(value: string): AuthResults {
     const method = m[1]!.toLowerCase();
     const status = toStatus(m[2]); // case-insensitive: NTU's gateway writes "Pass" / "None"
     const props = m[3] ?? '';
-    (results[method] ??= []).push({ status, props });
+    const list = results.get(method) ?? [];
+    list.push({ status, props });
+    results.set(method, list);
 
     if (method === 'dkim' && status === 'pass') {
       const d = /header\.d\s*=\s*([^\s;]+)/i.exec(props);
@@ -53,14 +73,14 @@ export function parseAuthResultsValue(value: string): AuthResults {
 
   // When a method appears more than once (e.g. several DKIM signatures), any pass counts as pass
   const anyPass = (method: string): AuthStatus => {
-    const list = results[method];
+    const list = results.get(method);
     if (!list || list.length === 0) return 'none';
     return list.some((r) => r.status === 'pass') ? 'pass' : list[0]!.status;
   };
 
   // SPF can be reported several times for different identities (NTU's gateway reports
   // smtp.pra, smtp.mailfrom and smtp.helo). Only the envelope sender (smtp.mailfrom) counts.
-  const spfList = results['spf'] ?? [];
+  const spfList = results.get('spf') ?? [];
   const spf = (spfList.find((r) => /smtp\.mailfrom\s*=/i.test(r.props)) ?? spfList[0])?.status ?? 'none';
 
   return {

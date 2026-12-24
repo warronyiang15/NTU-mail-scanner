@@ -18,6 +18,17 @@ describe('parseAuthResultsValue', () => {
   it('reports missing methods as none', () => {
     expect(parseAuthResultsValue('mx; none').spf).toBe('none');
   });
+
+  it('handles unknown method names without reading inherited object properties', () => {
+    const result = parseAuthResultsValue('mx; constructor=pass; toString=fail; spf=fail; dkim=pass header.d=example.org');
+    expect(result).toMatchObject({ spf: 'fail', dkim: 'pass', dkimDomains: ['example.org'] });
+  });
+
+  it('ignores nested and escaped comments without hiding later results', () => {
+    const nested = '('.repeat(20_000) + 'note' + ')'.repeat(20_000);
+    expect(parseAuthResultsValue(`mx; spf=fail ${nested}; dkim=pass header.d=example.org`).dkim).toBe('pass');
+    expect(parseAuthResultsValue('mx; spf=fail (note \\) ; dkim=pass); dkim=fail').dkim).toBe('fail');
+  });
 });
 
 describe('real NTU headers (2026-12-17)', () => {

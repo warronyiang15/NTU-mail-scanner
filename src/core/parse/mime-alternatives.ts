@@ -1,4 +1,5 @@
 import PostalMime, { type Email, type RawEmail } from 'postal-mime';
+import { sourcePrefix } from './source';
 
 export type MimeAlternatives = { plain: string; html: string } | 'unavailable';
 
@@ -29,27 +30,6 @@ type Part = {
   attachment: boolean;
   body: number;
 };
-
-async function sourcePrefix(raw: RawEmail, limit: number): Promise<{ bytes: Uint8Array; clipped: boolean } | undefined> {
-  if (typeof raw === 'string') {
-    const encoder = new TextEncoder();
-    if (raw.length <= limit / 3) return { bytes: encoder.encode(raw), clipped: false };
-    const bytes = new Uint8Array(limit);
-    const { read, written } = encoder.encodeInto(raw.slice(0, limit), bytes);
-    return { bytes: bytes.subarray(0, written), clipped: read !== raw.length };
-  }
-  if (ArrayBuffer.isView(raw)) {
-    const bytes = new Uint8Array(raw.buffer, raw.byteOffset, Math.min(raw.byteLength, limit));
-    return { bytes, clipped: raw.byteLength > limit };
-  }
-  if (raw instanceof ArrayBuffer) {
-    return { bytes: new Uint8Array(raw, 0, Math.min(raw.byteLength, limit)), clipped: raw.byteLength > limit };
-  }
-  if (raw instanceof Blob) {
-    const bytes = new Uint8Array(await raw.slice(0, limit).arrayBuffer());
-    return { bytes, clipped: raw.size > limit };
-  }
-}
 
 function parseStructured(header: string): Structure | undefined {
   const head = MEDIA_VALUE.exec(header);

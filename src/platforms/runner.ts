@@ -2,6 +2,7 @@ import { DEFAULT_CONFIG, DEFAULT_POLICY, samePolicy, type ScanPolicy } from '../
 import { scanMail, type Analysis } from '../core/engine';
 import { MAX_HTML_ITEMS } from '../core/parse/html-limits';
 import { parseEml } from '../core/parse/mime';
+import { createMail } from '../core/parse/mail';
 import type { Link, ParsedMail } from '../core/types';
 import { createPanelRoot, renderAnalysis } from '../ui/render';
 import { startReports, verifyAttachments } from '../reputation/client';
@@ -17,8 +18,14 @@ async function readMail(adapter: MailboxAdapter, msg: OpenMessage, verifyFiles: 
     console.warn(`[ntu-mail-scanner] ${adapter.name}: could not fetch the raw mail`);
     return null;
   });
-  if (raw) return parseEml(raw, DEFAULT_CONFIG, { verifyFiles });
-  return adapter.readFromDom(msg);
+  if (raw) {
+    try {
+      return await parseEml(raw, DEFAULT_CONFIG, { verifyFiles });
+    } catch {
+      console.warn(`[ntu-mail-scanner] ${adapter.name}: raw source could not be parsed`);
+    }
+  }
+  return { ...(adapter.readFromDom(msg) ?? createMail()), source: 'dom' };
 }
 
 function showPanel(msg: OpenMessage, result: Analysis, links: readonly Link[]) {

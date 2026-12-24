@@ -1,4 +1,5 @@
 import { buildRawMailUrl, findRequestToken, looksLikeRawMail, type MessageLocation } from './roundcube';
+import { MAIL_SOURCE_TIMEOUT_MS, MAX_MAIL_SOURCE_BYTES } from '../../core/parse/source';
 
 /**
  * Roundcube's request token. Without it the server answers "要求檢查失敗" (request check failed).
@@ -45,18 +46,24 @@ export interface FetchRawOptions {
  * Downloading the source does not mark the mail as read (checked on NTU WebMail, 2026-12-17).
  */
 export async function fetchRawMail(msg: MessageLocation, opts: FetchRawOptions = {}): Promise<Uint8Array | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAIL_SOURCE_TIMEOUT_MS);
   try {
+    const maxBytes = Math.min(opts.maxBytes ?? MAX_MAIL_SOURCE_BYTES + 1, MAX_MAIL_SOURCE_BYTES + 1);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) return null;
     const url = buildRawMailUrl(location.href, msg, pageRequestToken());
-    const res = await fetch(url, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store' });
+    const res = await fetch(url, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal });
     const contentType = res.headers.get('content-type') ?? '';
     if (!res.ok || res.redirected || /^(text\/html|application\/xhtml\+xml)\b/i.test(contentType)) {
       await res.body?.cancel();
       return null;
     }
-    const bytes = await readUpTo(res, opts.maxBytes ?? Infinity);
+    const bytes = await readUpTo(res, maxBytes);
     const head = new TextDecoder('latin1').decode(bytes.subarray(0, 16 * 1024));
     return looksLikeRawMail(head) ? bytes : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

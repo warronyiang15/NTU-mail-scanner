@@ -4,6 +4,7 @@ import { pickTrustedAuthResults } from './auth-results';
 import { inspectHtml, mergeLinks, type MailWithHtml } from './html';
 import { toAddress } from './mail';
 import { readMimeStructure } from './mime-alternatives';
+import { MAX_MAIL_SOURCE_BYTES, sourcePrefix } from './source';
 
 function flatten(list: PMAddress[] | PMAddress | undefined): Address[] {
   if (!list) return [];
@@ -22,8 +23,10 @@ function toBytes(content: ArrayBuffer | Uint8Array | string): Uint8Array {
 export async function parseEml(
   raw: RawEmail, config: Pick<Config, 'trustedAuthservIds' | 'internalNetworks'>, { sourceCapped = false, verifyFiles = false } = {},
 ): Promise<MailWithHtml> {
-  const email = await PostalMime.parse(raw);
-  const { alternatives, charsets, verified } = await readMimeStructure(raw, email, sourceCapped, verifyFiles);
+  const input = await sourcePrefix(raw, MAX_MAIL_SOURCE_BYTES);
+  sourceCapped ||= input.clipped;
+  const email = await PostalMime.parse(input.bytes, { maxNestingDepth: 32, maxPartCount: 256, maxHeadersSize: 256 * 1024 });
+  const { alternatives, charsets, verified } = await readMimeStructure(input.bytes, email, sourceCapped, verifyFiles);
 
   const headers = email.headers.map((h) => ({ key: h.key, value: h.value }));
   const html = email.html ?? null;

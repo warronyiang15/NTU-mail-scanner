@@ -200,11 +200,13 @@ export function mergeLinks(anchors: Link[], text: string): Link[] {
     seen.add(key);
     seenHref.add(link.href);
     links.push(link);
+    if (links.length > MAX_HTML_ITEMS) return links;
   }
   for (const [url] of text.matchAll(BARE_URL)) {
     if (!seenHref.has(url)) {
       links.push(webLink(url, url));
       seenHref.add(url);
+      if (links.length > MAX_HTML_ITEMS) break;
     }
   }
   return links;

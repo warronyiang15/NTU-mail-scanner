@@ -41,6 +41,12 @@ describe('checkSender on the sample mails', () => {
 });
 
 describe('checkSender rules', () => {
+  it('distinguishes independently owned sender and Reply-To tenants', () => {
+    const mail = from('Notice', 'notice@first.github.io', { replyTo: [toAddress('', 'reply@second.github.io')] });
+    expect(ids(mail)).toEqual(['sender.reply-to-mismatch']);
+    expect(ids(from('notice@second.github.io', 'notice@first.github.io'))).toContain('sender.display-name-address');
+  });
+
   it('does not flag NTU names sent from NTU', () => {
     expect(ids(from('臺大教務處', 'aca@ntu.edu.tw'))).toEqual([]);
   });

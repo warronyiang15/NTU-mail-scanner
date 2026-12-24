@@ -6,6 +6,7 @@ import { startReports, verifyAttachments } from '../reputation/client';
 import { showReports } from '../ui/reputation';
 import { DEFAULT_CONFIG, samePolicy } from '../core/config';
 import { parseEml } from '../core/parse/mime';
+import { MAX_MAIL_SOURCE_BYTES } from '../core/parse/source';
 import type { Level } from '../core/types';
 import type { ListStatus } from '../platforms/list-status';
 import { STATUS_REQUEST, type StatusRequest, type StatusResponse } from '../platforms/messages';
@@ -211,7 +212,7 @@ async function scan(raw: string | File): Promise<void> {
   clearManual();
   const current = generation;
   try {
-    const bytes = typeof raw === 'string' ? raw : await raw.arrayBuffer();
+    const bytes = typeof raw === 'string' ? raw : await raw.slice(0, MAX_MAIL_SOURCE_BYTES + 1).arrayBuffer();
     if (current !== generation) return;
     if (typeof bytes !== 'string') rawInput.value = new TextDecoder().decode(bytes);
     const [mail, { scanMail }] = await Promise.all([parseEml(bytes, DEFAULT_CONFIG, { verifyFiles: verifyAttachments(settings) }), import('../core/engine')]);
