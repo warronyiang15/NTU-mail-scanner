@@ -6,7 +6,7 @@ const rcv = (value: string) => ({ key: 'received', value });
 
 describe('parseReceived', () => {
   it('reads real NTU lines', () => {
-    expect(parseReceived('from mailgw2.ntu.edu.tw (mailgw2.ntu.edu.tw [140.112.254.34]) by msa.ntu.edu.tw (Postfix) with ESMTP id 1D96B42C6C')).toEqual({
+    expect(parseReceived('from mailgw2.ntu.edu.tw (mailgw2.ntu.edu.tw [140.112.254.34]) by msa.ntu.edu.tw (Postfix) with ESMTP id SYNTHETIC-EXTERNAL-02')).toEqual({
       fromHost: 'mailgw2.ntu.edu.tw',
       fromIp: '140.112.254.34',
       byHost: 'msa.ntu.edu.tw',

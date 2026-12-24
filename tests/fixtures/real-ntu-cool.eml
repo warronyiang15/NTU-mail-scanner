@@ -2,14 +2,14 @@ Return-Path: <ntu-cool@cool.ntu.edu.tw>
 Delivered-To: student@msa.ntu.edu.tw
 Received: from msa.ntu.edu.tw
     by msa.ntu.edu.tw with LMTP
-    id IGHyJ7itEmsgeAEAfQA2eQ
+    id SYNTHETIC-COOL-01
     (envelope-from <ntu-cool@cool.ntu.edu.tw>)
     for <student@msa.ntu.edu.tw>; Fri, 04 Dec 2026 20:10:32 +0800
 Received: from mailgw1.ntu.edu.tw (mailgw1.ntu.edu.tw [140.112.254.33])
-    by msa.ntu.edu.tw (Postfix) with ESMTP id 9E7A8145C7
+    by msa.ntu.edu.tw (Postfix) with ESMTP id SYNTHETIC-COOL-02
     for <student@msa.ntu.edu.tw>; Fri, 4 Dec 2026 20:10:32 +0800 (CST)
-X-CSE-ConnectionGUID: oSgPuVEvRzi0Fi7RsYcomg==
-X-CSE-MsgGUID: UYUZESE7QiaeOomIT19NRQ==
+X-CSE-ConnectionGUID: AAAAAAAAAAAAAAAAAAAAAw==
+X-CSE-MsgGUID: AAAAAAAAAAAAAAAAAAAABA==
 Received: from mx1.cool.ntu.edu.tw ([140.112.168.82])
     by mailgw1.ntu.edu.tw with ESMTP; 04 Dec 2026 20:10:32 +0800
 Date: Fri, 04 Dec 2026 20:10:32 +0800
@@ -18,7 +18,7 @@ Authentication-Results: mx1.cool.ntu.edu.tw;
 From: NTU COOL <ntu-cool@cool.ntu.edu.tw>
 To: student@ntu.edu.tw
 Subject: =?UTF-8?B?dzEyIOS9nOalreabtOaWsA==?=
-Message-ID: <cool-0001@cool.ntu.edu.tw>
+Message-ID: <synthetic-cool-message@example.invalid>
 MIME-Version: 1.0
 Content-Type: text/plain; charset=utf-8
 Content-Transfer-Encoding: 8bit
@@ -28,4 +28,4 @@ Content-Transfer-Encoding: 8bit
 w12作業已經附上pdf，如果連結點不開，可以直接去作業區下載
 https://cool.ntu.edu.tw/courses/0000/assignments/0000
 
-(Real NTU COOL header path from 2026-12-17; the recipient address and body are replaced.)
+(Real NTU COOL header path from 2026-12-17; the recipient address, body, message ID and delivery-trace IDs are replaced.)
